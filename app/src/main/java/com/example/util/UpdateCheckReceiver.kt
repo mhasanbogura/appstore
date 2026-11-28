@@ -93,7 +93,7 @@ class UpdateCheckReceiver : BroadcastReceiver() {
                     )
                 ) {
                     if (notifiedSet.add("bg_${app.packageName}") && app.driveModifiedTime > lastNotified) {
-                        val autoDownload = prefs.getBoolean("auto_download_updates", true)
+                        val autoDownload = prefs.getBoolean("auto_download_updates", false)
                         if (autoDownload) {
                             val file = AutoDownloadHelper.downloadApk(
                                 context, app.driveFileId, app.downloadUrl,
@@ -134,7 +134,7 @@ class UpdateCheckReceiver : BroadcastReceiver() {
             alarmMgr.setInexactRepeating(android.app.AlarmManager.RTC_WAKEUP, cal.timeInMillis, intervalMinutes * 60000L, alarmIntent)
         }
 
-        if (hadFailures && prefs.getBoolean("auto_download_updates", true)) {
+        if (hadFailures && prefs.getBoolean("auto_download_updates", false)) {
             // Retry failed downloads after the check interval in background
             val retryIntent = android.app.PendingIntent.getBroadcast(context, 999, Intent(context, UpdateCheckReceiver::class.java), android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE)
             try {

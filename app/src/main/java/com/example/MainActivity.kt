@@ -219,6 +219,11 @@ fun AppStoreApp(viewModel: StoreViewModel, authViewModel: AuthViewModel, selecte
     val isSyncing by viewModel.isSyncing.collectAsState()
     val syncMessage by viewModel.syncMessage.collectAsState()
     val syncCount by viewModel.syncCount.collectAsState()
+    val currentUser by authViewModel.currentUser.collectAsState()
+    val userName = currentUser?.let { user ->
+        user.displayName?.takeIf { it.isNotBlank() } ?: user.email?.substringBefore('@')
+    }
+    val userPhotoUrl = currentUser?.photoUrl?.toString()
 
     val useDeviceThemeState by viewModel.useDeviceTheme.collectAsState()
     val isDarkModeState by viewModel.isDarkMode.collectAsState()
@@ -417,8 +422,8 @@ fun AppStoreApp(viewModel: StoreViewModel, authViewModel: AuthViewModel, selecte
     Box(modifier = Modifier.fillMaxSize()) {
     Scaffold(
         bottomBar = {
-            val navSelectedColor = if (darkMode) Color.White else Color.Black
-            val navUnselectedColor = if (darkMode) Color(0xFFBDBDBD) else Color(0xFF616161)
+            val navSelectedColor = MaterialTheme.colorScheme.primary
+            val navUnselectedColor = MaterialTheme.colorScheme.onSurfaceVariant
             Row(
                 modifier = Modifier
                     .windowInsetsPadding(WindowInsets.navigationBars)
@@ -429,41 +434,31 @@ fun AppStoreApp(viewModel: StoreViewModel, authViewModel: AuthViewModel, selecte
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).clickable { onTabSelected(0) }.padding(vertical = 2.dp)
-                ) {
-                    Icon(Icons.Filled.Home, contentDescription = "Store", tint = if (selectedTab == 0 || selectedTab == 1) navSelectedColor else navUnselectedColor, modifier = Modifier.size(22.dp))
-                    Text("Home", fontSize = 11.sp, maxLines = 1, textAlign = TextAlign.Center, color = if (selectedTab == 0 || selectedTab == 1) navSelectedColor else navUnselectedColor)
-                }
-
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).clickable { onTabSelected(2) }.padding(vertical = 2.dp)
-                ) {
-                    BadgedBox(badge = {
-                        if (appsWithUpdates.isNotEmpty()) {
-                            Badge { Text(appsWithUpdates.size.toString()) }
-                        }
-                    }) {
-                        Icon(Icons.Default.SystemUpdateAlt, contentDescription = "Updates", tint = if (selectedTab == 2) navSelectedColor else navUnselectedColor, modifier = Modifier.size(22.dp))
-                    }
-                    Text("Manage Apps", fontSize = 11.sp, maxLines = 1, textAlign = TextAlign.Center, color = if (selectedTab == 2) navSelectedColor else navUnselectedColor)
-                }
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).clickable { onTabSelected(3) }.padding(vertical = 2.dp)
-                ) {
-                    Icon(Icons.Default.Download, contentDescription = "Downloads", tint = if (selectedTab == 3) navSelectedColor else navUnselectedColor, modifier = Modifier.size(22.dp))
-                    Text("Downloads", fontSize = 11.sp, maxLines = 1, textAlign = TextAlign.Center, color = if (selectedTab == 3) navSelectedColor else navUnselectedColor)
-                }
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).clickable { onTabSelected(4) }.padding(vertical = 2.dp)
-                ) {
-                    Icon(Icons.Default.Settings, contentDescription = "Settings", tint = if (selectedTab == 4) navSelectedColor else navUnselectedColor, modifier = Modifier.size(22.dp))
-                    Text("Settings", fontSize = 11.sp, maxLines = 1, textAlign = TextAlign.Center, color = if (selectedTab == 4) navSelectedColor else navUnselectedColor)
-                }
+                NavBarItem(
+                    icon = Icons.Filled.Home,
+                    label = "Home",
+                    selected = selectedTab == 0 || selectedTab == 1,
+                    onClick = { onTabSelected(0) }
+                )
+                NavBarItem(
+                    icon = Icons.Default.SystemUpdateAlt,
+                    label = "Manage Apps",
+                    selected = selectedTab == 2,
+                    onClick = { onTabSelected(2) },
+                    badgeCount = appsWithUpdates.size
+                )
+                NavBarItem(
+                    icon = Icons.Default.Download,
+                    label = "Downloads",
+                    selected = selectedTab == 3,
+                    onClick = { onTabSelected(3) }
+                )
+                NavBarItem(
+                    icon = Icons.Default.Settings,
+                    label = "Settings",
+                    selected = selectedTab == 4,
+                    onClick = { onTabSelected(4) }
+                )
             }
         },
         contentWindowInsets = WindowInsets.safeDrawing
@@ -529,7 +524,9 @@ fun AppStoreApp(viewModel: StoreViewModel, authViewModel: AuthViewModel, selecte
                         isSyncing = isSyncing,
                         onSyncClick = { refreshWithSelfUpdateCheck() },
                         onLoadDescription = { app, cb -> viewModel.lazyLoadDescription(app, cb) },
-                        onTabSelected = onTabSelected
+                        onTabSelected = onTabSelected,
+                        userName = userName,
+                        userPhotoUrl = userPhotoUrl
                     )
                     1 -> StoreTab(
                         allApps = windowsApps,
@@ -580,7 +577,9 @@ fun AppStoreApp(viewModel: StoreViewModel, authViewModel: AuthViewModel, selecte
                         isSyncing = isSyncing,
                         onSyncClick = { refreshWithSelfUpdateCheck() },
                         onLoadDescription = { app, cb -> viewModel.lazyLoadDescription(app, cb) },
-                        onTabSelected = onTabSelected
+                        onTabSelected = onTabSelected,
+                        userName = userName,
+                        userPhotoUrl = userPhotoUrl
                     )
                      2 -> {
                          val onUpdateClick: (AppItem) -> Unit = { app ->
@@ -670,6 +669,95 @@ fun AppStoreApp(viewModel: StoreViewModel, authViewModel: AuthViewModel, selecte
     }
 }
 
+@Composable
+private fun RowScope.NavBarItem(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    badgeCount: Int = 0
+) {
+    // Mess Manager-style selection: a soft tinted rounded box behind icon + label,
+    // with the icon and the (bold) label drawn in the accent colour.
+    val contentColor by animateColorAsState(
+        targetValue = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+        animationSpec = tween(220),
+        label = "navContentColor"
+    )
+    val boxColor by animateColorAsState(
+        targetValue = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else Color.Transparent,
+        animationSpec = tween(220),
+        label = "navBoxColor"
+    )
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        modifier = Modifier
+            .weight(1f)
+            .padding(horizontal = 4.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(boxColor)
+            .clickable { onClick() }
+            .padding(vertical = 8.dp)
+    ) {
+        BadgedBox(badge = {
+            if (badgeCount > 0) {
+                Badge(
+                    containerColor = MaterialTheme.colorScheme.error,
+                    contentColor = MaterialTheme.colorScheme.onError
+                ) {
+                    Text(badgeCount.toString(), fontSize = 9.sp)
+                }
+            }
+        }) {
+            Icon(icon, contentDescription = label, tint = contentColor, modifier = Modifier.size(22.dp))
+        }
+        Text(
+            text = label,
+            fontSize = 11.sp,
+            maxLines = 1,
+            textAlign = TextAlign.Center,
+            color = contentColor,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+        )
+    }
+}
+
+private data class StoreHeaderText(val title: String, val subtitle: String, val avatar: Boolean = false)
+
+@Composable
+private fun rememberRotatingHeader(userName: String?): StoreHeaderText {
+    val name = userName?.takeIf { it.isNotBlank() }
+    var index by remember { mutableStateOf(0) }
+    val greeting by produceState(initialValue = greetingForHour()) {
+        while (true) {
+            delay(60000L)
+            value = greetingForHour()
+        }
+    }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(6000L)
+            index = (index + 1) % 2
+        }
+    }
+    return if (index == 0) {
+        StoreHeaderText("App Store", "Discover, Download, and Update Apps", avatar = false)
+    } else {
+        StoreHeaderText(greeting, name ?: "Discover, Download, and Update Apps", avatar = true)
+    }
+}
+
+private fun greetingForHour(): String {
+    val hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+    return when (hour) {
+        in 5..11 -> "Good morning"
+        in 12..16 -> "Good afternoon"
+        in 17..20 -> "Good evening"
+        else -> "Good night"
+    }
+}
+
 @OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun RefreshPillBox(
@@ -750,9 +838,12 @@ fun StoreTab(
     isSyncing: Boolean,
     onSyncClick: () -> Unit,
     onLoadDescription: ((AppItem, (String) -> Unit) -> Unit)? = null,
-    onTabSelected: (Int) -> Unit = {}
+    onTabSelected: (Int) -> Unit = {},
+    userName: String? = null,
+    userPhotoUrl: String? = null
 ) {
     var showSearch by remember { mutableStateOf(false) }
+    val header = rememberRotatingHeader(userName)
     val iconBorderColor = if (isSystemInDarkTheme()) Color(0xFFE5E4E2) else Color(0xFF333333)
 
     RefreshPillBox(
@@ -761,7 +852,7 @@ fun StoreTab(
         modifier = Modifier.fillMaxSize()
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            // App header and Logo
+            // App header: Meter Manager-style rotating greeting, user name and app name
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -769,27 +860,82 @@ fun StoreTab(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                    Image(
-                        painter = painterResource(id = R.drawable.app_store_icon),
-                        contentDescription = "Logo",
-                        modifier = Modifier.size(40.dp).clip(RoundedCornerShape(10.dp)).border(0.5.dp, iconBorderColor, RoundedCornerShape(10.dp)),
-                        contentScale = ContentScale.Crop
-                    )
+                    // App icon in the "App Store" state, the user's avatar in the greeting state.
+                    AnimatedContent(
+                        targetState = header,
+                        transitionSpec = { fadeIn(tween(300)).togetherWith(fadeOut(tween(200))) },
+                        label = "headerAvatar"
+                    ) { current ->
+                        if (current.avatar) {
+                            val initial = userName?.trim()?.firstOrNull()?.uppercase() ?: "U"
+                            Box(
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(MaterialTheme.colorScheme.primary),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (!userPhotoUrl.isNullOrBlank()) {
+                                    AsyncImage(
+                                        model = ImageRequest.Builder(LocalContext.current)
+                                            .data(userPhotoUrl)
+                                            .crossfade(true)
+                                            .build(),
+                                        contentDescription = "Profile photo",
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                } else {
+                                    Text(
+                                        text = initial,
+                                        fontSize = 18.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onPrimary
+                                    )
+                                }
+                            }
+                        } else {
+                            Image(
+                                painter = painterResource(id = R.drawable.app_store_icon),
+                                contentDescription = "Logo",
+                                modifier = Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).border(0.5.dp, iconBorderColor, RoundedCornerShape(12.dp)),
+                                contentScale = ContentScale.Crop
+                            )
+                        }
+                    }
                     Spacer(modifier = Modifier.width(12.dp))
-                    Column {
-                        Text(
-                            text = "App Store",
-                            fontSize = 22.sp,
-                            lineHeight = 26.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onBackground
-                        )
-                        Text(
-                            text = "Build by Mahmudul",
-                            fontSize = 10.sp,
-                            lineHeight = 14.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                    Column(modifier = Modifier.weight(1f)) {
+                        // Mess Manager-style header: title and subtitle swap together, alternating
+                        // between the app name/tagline and the greeting/user name.
+                        AnimatedContent(
+                            targetState = header,
+                            transitionSpec = {
+                                (fadeIn(tween(450)) + slideInVertically(tween(450)) { it / 2 })
+                                    .togetherWith(fadeOut(tween(250)) + slideOutVertically(tween(250)) { -it / 2 })
+                            },
+                            label = "header"
+                        ) { current ->
+                            Column {
+                                Text(
+                                    text = current.title,
+                                    fontSize = 22.sp,
+                                    lineHeight = 26.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onBackground,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = current.subtitle,
+                                    fontSize = 12.sp,
+                                    lineHeight = 16.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
                     }
                 }
                 IconButton(onClick = { showSearch = true }) {
@@ -799,7 +945,7 @@ fun StoreTab(
                         tint = MaterialTheme.colorScheme.primary
                     )
                 }
-                    IconButton(onClick = onSyncClick, enabled = !isSyncing) {
+                IconButton(onClick = onSyncClick, enabled = !isSyncing) {
                     Icon(
                         if (isSyncing) Icons.Default.Sync else Icons.Default.Refresh,
                         contentDescription = "Refresh",
@@ -2739,15 +2885,26 @@ fun SettingsTab(
                     modifier = Modifier.padding(20.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    // Same rounded-square avatar style as the Home header
+                    val initial = (currentUser?.displayName ?: currentUser?.email ?: "U").take(1).uppercase()
+                    val avatarPhoto = currentUser?.photoUrl?.toString()
                     Box(
                         modifier = Modifier
                             .size(56.dp)
-                            .clip(CircleShape)
-                            .background(Color(0xFF0D47A1)),
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(MaterialTheme.colorScheme.primary),
                         contentAlignment = Alignment.Center
                     ) {
-                        val initial = (currentUser?.displayName ?: currentUser?.email ?: "U").take(1).uppercase()
-                        Text(initial, fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                        if (!avatarPhoto.isNullOrBlank()) {
+                            AsyncImage(
+                                model = ImageRequest.Builder(LocalContext.current).data(avatarPhoto).crossfade(true).build(),
+                                contentDescription = "Profile photo",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        } else {
+                            Text(initial, fontSize = 22.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimary)
+                        }
                     }
                     Spacer(modifier = Modifier.width(16.dp))
                     Column {

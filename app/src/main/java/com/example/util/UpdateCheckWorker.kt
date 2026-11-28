@@ -43,7 +43,7 @@ class UpdateCheckWorker(
                 "${app.packageName}||${app.name}||${app.versionName}||${app.versionCode}||${app.driveModifiedTime}||${app.patchVersion}||${app.driveFileId}||${app.downloadUrl}||${app.fileName}"
             }).apply()
             val failed = checkAndNotify(apps)
-            if (failed && prefs.getBoolean("auto_download_updates", true)) {
+            if (failed && prefs.getBoolean("auto_download_updates", false)) {
                 // Retry failed downloads after the check interval in background
                 val retryMinutes = AutoDownloadHelper.checkIntervalMinutes(prefs).coerceAtLeast(5).toLong()
                 val retry = androidx.work.OneTimeWorkRequestBuilder<UpdateCheckWorker>()
@@ -101,7 +101,7 @@ class UpdateCheckWorker(
                         app.patchVersion, installedPatch
                     ) && app.driveModifiedTime > lastNotified
                 ) {
-                    val autoDownload = prefs.getBoolean("auto_download_updates", true)
+                    val autoDownload = prefs.getBoolean("auto_download_updates", false)
                     if (autoDownload) {
                         val file = AutoDownloadHelper.downloadApk(
                             applicationContext, app.driveFileId, app.downloadUrl,

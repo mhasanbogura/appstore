@@ -61,7 +61,7 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
     private val _autoUpdateCheck = MutableStateFlow(prefs.getBoolean("auto_update_check", true))
     val autoUpdateCheck = _autoUpdateCheck.asStateFlow()
 
-    private val _autoDownloadUpdates = MutableStateFlow(prefs.getBoolean("auto_download_updates", true))
+    private val _autoDownloadUpdates = MutableStateFlow(prefs.getBoolean("auto_download_updates", false))
     val autoDownloadUpdates = _autoDownloadUpdates.asStateFlow()
 
     private val _autoDeleteDownloads = MutableStateFlow(prefs.getBoolean("auto_delete_downloads", true))
@@ -312,7 +312,7 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
         prefs.edit().putBoolean("auto_update_check", true).apply()
         _autoUpdateCheck.value = true
         if (!prefs.contains("auto_download_updates")) {
-            prefs.edit().putBoolean("auto_download_updates", true).apply()
+            prefs.edit().putBoolean("auto_download_updates", false).apply()
         }
         NotificationHelper.init(application)
         refreshInstalledPackages()
