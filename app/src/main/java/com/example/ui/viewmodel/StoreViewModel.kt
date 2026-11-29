@@ -74,6 +74,7 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
         val clamped = days.coerceIn(1, 30)
         appStorePrefs.edit().putString("auto_delete_days", clamped.toString()).apply()
         _autoDeleteDays.value = clamped
+        cleanupOldDownloads()
     }
 
     private val _useDeviceTheme = MutableStateFlow(prefs.getBoolean("use_device_theme", true))
@@ -178,46 +179,48 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
         val workManager = androidx.work.WorkManager.getInstance(ctx)
         workManager.cancelUniqueWork("update_check")
 
-        if (enabled) {
-            val hour = getNotifHour()
-            val minute = getNotifMinute()
-            // WorkManager periodic minimum is 15 min; shorter intervals run via AlarmManager
-            val intervalMinutes = getCheckIntervalMinutes().coerceAtLeast(15).toLong()
-
-            val now = java.util.Calendar.getInstance()
-            val target = java.util.Calendar.getInstance().apply {
-                set(java.util.Calendar.HOUR_OF_DAY, hour)
-                set(java.util.Calendar.MINUTE, minute)
-                set(java.util.Calendar.SECOND, 0)
-                set(java.util.Calendar.MILLISECOND, 0)
-                if (before(now)) add(java.util.Calendar.DAY_OF_MONTH, 1)
-            }
-            val delayMillis = target.timeInMillis - now.timeInMillis
-
-            val request = androidx.work.OneTimeWorkRequestBuilder<com.example.util.UpdateCheckWorker>()
-                .setInitialDelay(delayMillis, java.util.concurrent.TimeUnit.MILLISECONDS)
-                .addTag("update_check")
-                .build()
-
-            workManager.enqueueUniqueWork(
-                "update_check_initial",
-                androidx.work.ExistingWorkPolicy.REPLACE,
-                request
-            )
-
-            val periodicRequest = androidx.work.PeriodicWorkRequestBuilder<com.example.util.UpdateCheckWorker>(
-                intervalMinutes, java.util.concurrent.TimeUnit.MINUTES
-            )
-                .setInitialDelay(delayMillis, java.util.concurrent.TimeUnit.MILLISECONDS)
-                .addTag("update_check")
-                .build()
-
-            workManager.enqueueUniquePeriodicWork(
-                "update_check",
-                androidx.work.ExistingPeriodicWorkPolicy.UPDATE,
-                periodicRequest
-            )
+        if (!enabled) {
+            com.example.util.AutoDownloadHelper.cancelScheduledChecks(ctx)
+            return
         }
+
+        // WorkManager periodic minimum is 15 min; shorter intervals run via AlarmManager
+        val intervalMinutes = getCheckIntervalMinutes().coerceAtLeast(15).toLong()
+        val constraints = androidx.work.Constraints.Builder()
+            .setRequiredNetworkType(androidx.work.NetworkType.CONNECTED)
+            .build()
+
+        // Start checking shortly after launch (never wait hours for the
+        // "starts at" hour before the first background check)
+        val request = androidx.work.OneTimeWorkRequestBuilder<com.example.util.UpdateCheckWorker>()
+            .setInitialDelay(1, java.util.concurrent.TimeUnit.MINUTES)
+            .setConstraints(constraints)
+            .addTag("update_check")
+            .build()
+
+        workManager.enqueueUniqueWork(
+            "update_check_initial",
+            androidx.work.ExistingWorkPolicy.REPLACE,
+            request
+        )
+
+        val periodicRequest = androidx.work.PeriodicWorkRequestBuilder<com.example.util.UpdateCheckWorker>(
+            intervalMinutes, java.util.concurrent.TimeUnit.MINUTES
+        )
+            .setInitialDelay(intervalMinutes, java.util.concurrent.TimeUnit.MINUTES)
+            .setConstraints(constraints)
+            .addTag("update_check")
+            .build()
+
+        workManager.enqueueUniquePeriodicWork(
+            "update_check",
+            androidx.work.ExistingPeriodicWorkPolicy.UPDATE,
+            periodicRequest
+        )
+
+        // Alarm chain: honors the real interval (down to 5 min) and re-arms
+        // itself after every run, so checks keep working with the app closed.
+        com.example.util.AutoDownloadHelper.scheduleNextCheck(ctx)
     }
 
     fun setUseDeviceTheme(enabled: Boolean) {
@@ -1024,30 +1027,13 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    // Delete downloaded APK files older than 1 day
+    // Delete temporary downloaded APK files older than the configured days.
+    // Runs on app launch and from the background update worker.
     fun cleanupOldDownloads() {
         if (!_autoDeleteDownloads.value) return
         viewModelScope.launch(Dispatchers.IO) {
             try {
-                val app = getApplication<Application>()
-                val daysStr = appStorePrefs.getString("auto_delete_days", "1") ?: "7"
-                val days = daysStr.toIntOrNull() ?: 7
-                val cutoff = System.currentTimeMillis() - days * 86400000L
-                val dirs = listOfNotNull(
-                    app.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS),
-                    app.cacheDir,
-                    app.externalCacheDir
-                )
-                for (dir in dirs) {
-                    if (dir.exists()) {
-                        dir.listFiles()?.forEach { file ->
-                            if ((file.name.endsWith(".apk") || file.name.endsWith(".zip") || file.name.endsWith(".tmp")) && file.lastModified() < cutoff) {
-                                file.delete()
-                                Log.d("StoreViewModel", "Deleted old download: ${file.name}")
-                            }
-                        }
-                    }
-                }
+                com.example.util.AutoDownloadHelper.cleanupOldDownloads(getApplication())
             } catch (e: Exception) {
                 Log.e("StoreViewModel", "Cleanup old downloads failed", e)
             }
@@ -1194,6 +1180,12 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
         if (!_autoUpdateCheck.value) return
         // Honor the global Update.md switch (_update_off.md) - same gate the UI uses
         if (!appStorePrefs.getBoolean("update_check_enabled", true)) return
+        // Without the permission the system throws notifications away. Bail out
+        // before recording anything as "already notified", otherwise those
+        // updates stay silent even after the permission is granted.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            !androidx.core.app.NotificationManagerCompat.from(getApplication()).areNotificationsEnabled()
+        ) return
         val installed = _installedPackages.value
         val allAvailableApps = allApps.value
         
@@ -1202,13 +1194,16 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
         // Also check app store self-update from update folder
         val selfPkg = "com.mahmuduls.appstore"
         val selfUpdate = _updateApps.value.firstOrNull { it.packageName == selfPkg }
-        if (selfUpdate != null && !isAbsurdSelfVersion(selfUpdate) && (installed[selfPkg] ?: 0) < selfUpdate.versionCode) {
+        if (selfUpdate != null && !isAbsurdSelfVersion(selfUpdate) && (installed[selfPkg] ?: 0) < selfUpdate.versionCode &&
+            !NotificationHelper.isVersionIgnored(getApplication(), selfPkg, selfUpdate.versionCode)
+        ) {
             if (notifiedUpdates.add(selfPkg)) {
                 NotificationHelper.showUpdateNotification(
                     context = getApplication(),
                     appName = "App Store",
                     versionName = selfUpdate.versionName,
-                    packageName = selfPkg
+                    packageName = selfPkg,
+                    versionCode = selfUpdate.versionCode
                 )
             }
         }
@@ -1217,6 +1212,8 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
             if (!installed.containsKey(app.packageName)) continue
             // Per-app Update.md config: apps listed there must never notify either
             if (!app.updateCheck) continue
+            // "Ignore" pressed for this version: no notification for it
+            if (NotificationHelper.isVersionIgnored(getApplication(), app.packageName, app.versionCode)) continue
             try {
                 val pkgInfo = getApplication<Application>().packageManager.getPackageInfo(app.packageName, 0)
                 val installedVerName = pkgInfo.versionName ?: ""
@@ -1229,7 +1226,9 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
                             context = getApplication(),
                             appName = app.name,
                             versionName = app.versionName,
-                            packageName = app.packageName
+                            packageName = app.packageName,
+                            versionCode = app.versionCode,
+                            fileName = app.fileName
                         )
                         setLastNotifiedModTime(app.packageName, app.driveModifiedTime)
                         Log.d("StoreViewModel", "Notification fired for pending update of: ${app.name}")
@@ -1253,7 +1252,8 @@ private fun isVersionNewer(driveVersion: String, installedVersion: String, drive
             if (d != inst) return d > inst
         }
     }
-    if (drivePatchVersion.isNotEmpty() && installedPatchVersion.isNotEmpty()) {
+    // Keep this identical to the UI's check: a missing side counts as 0.
+    if (drivePatchVersion.isNotEmpty() || installedPatchVersion.isNotEmpty()) {
         val drivePatchParts = drivePatchVersion.split(".").map { it.toIntOrNull() ?: 0 }
         val installedPatchParts = installedPatchVersion.split(".").map { it.toIntOrNull() ?: 0 }
         val maxPatchLen = maxOf(drivePatchParts.size, installedPatchParts.size)

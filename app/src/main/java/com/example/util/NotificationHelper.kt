@@ -13,6 +13,7 @@ import com.example.MainActivity
 object NotificationHelper {
     private const val CHANNEL_UPDATES_ID = "app_store_updates"
     private const val CHANNEL_DOWNLOADS_ID = "app_store_downloads"
+    private const val PREFS = "drive_store_prefs"
 
     fun init(context: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -42,16 +43,111 @@ object NotificationHelper {
         }
     }
 
-    fun showUpdateNotification(context: Context, appName: String, versionName: String, packageName: String) {        val intent = Intent(context, MainActivity::class.java).apply {
+    // ---------------------------------------------------------------- ignore
+
+    /** True when the user pressed "Ignore" on this app for that exact version. */
+    fun isVersionIgnored(
+        context: Context,
+        packageName: String,
+        versionCode: Int,
+        versionName: String = ""
+    ): Boolean {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val ignoredCode = prefs.getInt("ignored_update_$packageName", -1)
+        if (ignoredCode < 0) return false
+        if (versionCode > 0 && ignoredCode > 0) return versionCode <= ignoredCode
+        // Fall back to the version name when no usable version code was stored.
+        val ignoredName = prefs.getString("ignored_update_name_$packageName", "") ?: ""
+        return ignoredName.isNotEmpty() && ignoredName == versionName
+    }
+
+    /** Records the ignored version and removes every notification for that app. */
+    fun ignoreVersion(context: Context, packageName: String, versionCode: Int, versionName: String) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putInt("ignored_update_$packageName", versionCode.coerceAtLeast(0))
+            .putString("ignored_update_name_$packageName", versionName)
+            .apply()
+        cancelUpdateNotifications(context, packageName)
+    }
+
+    fun cancelUpdateNotifications(context: Context, packageName: String) {
+        try {
+            val manager = NotificationManagerCompat.from(context)
+            manager.cancel(updateNotifId(packageName))
+            manager.cancel(readyNotifId(packageName))
+        } catch (_: Exception) { }
+    }
+
+    private fun updateNotifId(packageName: String) = ("notif_update_$packageName").hashCode()
+    private fun readyNotifId(packageName: String) = ("notif_ready_$packageName").hashCode()
+
+    private fun actionPendingIntent(
+        context: Context,
+        action: String,
+        packageName: String,
+        versionName: String,
+        versionCode: Int,
+        apkPath: String?,
+        requestCode: Int
+    ): PendingIntent {
+        val intent = Intent(context, NotificationActionReceiver::class.java).apply {
+            this.action = action
+            putExtra(NotificationActionReceiver.EXTRA_PACKAGE_NAME, packageName)
+            putExtra(NotificationActionReceiver.EXTRA_VERSION_NAME, versionName)
+            putExtra(NotificationActionReceiver.EXTRA_VERSION_CODE, versionCode)
+            if (apkPath != null) putExtra(NotificationActionReceiver.EXTRA_APK_PATH, apkPath)
+        }
+        return PendingIntent.getBroadcast(
+            context,
+            requestCode,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+    }
+
+    // ------------------------------------------------------------ available
+
+    fun showUpdateNotification(
+        context: Context,
+        appName: String,
+        versionName: String,
+        packageName: String,
+        versionCode: Int = 0,
+        fileName: String = ""
+    ) {
+        val intent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
             putExtra("open_tab", 2)
         }
-        val notifId = ("notif_update_$packageName").hashCode()
+        val notifId = updateNotifId(packageName)
         val pendingIntent = PendingIntent.getActivity(
             context,
             notifId,
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        // "Update" installs the already downloaded APK when there is one,
+        // otherwise it opens the app on the updates tab.
+        val cachedApk = if (versionCode > 0) {
+            AutoDownloadHelper.findCachedApk(context, packageName, versionCode, fileName)
+        } else null
+        val updateAction = actionPendingIntent(
+            context,
+            NotificationActionReceiver.ACTION_UPDATE,
+            packageName,
+            versionName,
+            versionCode,
+            cachedApk?.absolutePath,
+            notifId + 1
+        )
+        val ignoreAction = actionPendingIntent(
+            context,
+            NotificationActionReceiver.ACTION_IGNORE,
+            packageName,
+            versionName,
+            versionCode,
+            null,
+            notifId + 2
         )
 
         val builder = NotificationCompat.Builder(context, CHANNEL_UPDATES_ID)
@@ -60,6 +156,9 @@ object NotificationHelper {
             .setContentText("A new version ($versionName) of $appName is ready to install!")
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setContentIntent(pendingIntent)
+            // Android draws actions left to right, so "Update" goes last to sit on the right.
+            .addAction(0, "Ignore", ignoreAction)
+            .addAction(0, "Update", updateAction)
             .setAutoCancel(true)
 
         try {
@@ -70,24 +169,45 @@ object NotificationHelper {
         }
     }
 
+    // ------------------------------------------------------------ downloaded
+
     fun showReadyToInstallNotification(
         context: Context,
         appName: String,
         versionName: String,
         packageName: String,
-        apkPath: String
+        apkPath: String,
+        versionCode: Int = 0
     ) {
         val intent = Intent(context, InstallReceiver::class.java).apply {
             action = InstallReceiver.ACTION_INSTALL_DOWNLOADED
             putExtra(InstallReceiver.EXTRA_APK_PATH, apkPath)
             putExtra(InstallReceiver.EXTRA_PACKAGE_NAME, packageName)
         }
-        val notifId = ("notif_ready_$packageName").hashCode()
+        val notifId = readyNotifId(packageName)
         val pendingIntent = PendingIntent.getBroadcast(
             context,
             notifId,
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val updateAction = actionPendingIntent(
+            context,
+            NotificationActionReceiver.ACTION_UPDATE,
+            packageName,
+            versionName,
+            versionCode,
+            apkPath,
+            notifId + 1
+        )
+        val ignoreAction = actionPendingIntent(
+            context,
+            NotificationActionReceiver.ACTION_IGNORE,
+            packageName,
+            versionName,
+            versionCode,
+            null,
+            notifId + 2
         )
 
         val builder = NotificationCompat.Builder(context, CHANNEL_UPDATES_ID)
@@ -96,6 +216,9 @@ object NotificationHelper {
             .setContentText("Tap to install $versionName of $appName")
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setContentIntent(pendingIntent)
+            // "Update" on the right, "Ignore" on the left.
+            .addAction(0, "Ignore", ignoreAction)
+            .addAction(0, "Update", updateAction)
             .setAutoCancel(true)
 
         try {

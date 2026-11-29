@@ -119,6 +119,28 @@ class MainActivity : ComponentActivity() {
     var authScreen by remember { mutableStateOf("welcome") }
     var showSelfUpdateDialog by remember { mutableStateOf(false) }
 
+    // "Clear storage" resets runtime permissions, so POST_NOTIFICATIONS comes
+    // back denied and every update notification is silently dropped. Ask again
+    // the moment the app opens instead of waiting for the Settings tab.
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) viewModel.checkForUpdatesAndNotify()
+    }
+    LaunchedEffect(Unit) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val ctx = this@MainActivity
+            val granted = androidx.core.content.ContextCompat.checkSelfPermission(
+                ctx, android.Manifest.permission.POST_NOTIFICATIONS
+            ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+            val storePrefs = ctx.getSharedPreferences("drive_store_prefs", android.content.Context.MODE_PRIVATE)
+            if (!granted && !storePrefs.getBoolean("notif_perm_asked", false)) {
+                storePrefs.edit().putBoolean("notif_perm_asked", true).apply()
+                notificationPermissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
+    }
+
     MyApplicationTheme(darkTheme = effectiveDarkMode) {
         LaunchedEffect(effectiveDarkMode) {
             val window = (this@MainActivity).window
@@ -3024,7 +3046,15 @@ fun SettingsTab(
                                 )
                             }
                         }
-                        MeterToggle(checked = autoDownloadUpdates, onCheckedChange = { viewModel.setAutoDownloadUpdates(it) })
+                        MeterToggle(checked = autoDownloadUpdates, onCheckedChange = { enabled ->
+                            viewModel.setAutoDownloadUpdates(enabled)
+                            // Auto-download only helps if we can tell the user it is ready
+                            if (enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                                androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
+                            ) {
+                                notifPermissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                            }
+                        })
                     }
                     if (showIntervalPicker.value) {
                         LaunchedEffect(showIntervalPicker.value) {
