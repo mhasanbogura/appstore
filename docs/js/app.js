@@ -380,15 +380,25 @@
     for (var i = 0; i < lines.length; i++) {
       var t = lines[i].trim();
       if (t.indexOf('## ') === 0 && t.toLowerCase().indexOf(keyword) !== -1) {
-        return lines.slice(i + 1).join('\n').trim();
+        // stop at the next heading so a later section's URL is never picked
+        var out = [];
+        for (var j = i + 1; j < lines.length; j++) {
+          if (/^#{1,3}\s/.test(lines[j].trim())) break;
+          out.push(lines[j]);
+        }
+        return out.join('\n').trim();
       }
     }
     return '';
   }
 
   function firstUrl(text) {
+    // Prefer the target of a markdown link: [text](url) — the raw URL scan
+    // below would otherwise carry the closing ")" into the URL.
+    var md = text.match(/\]\((https?:\/\/[^\s)]+)\)/);
+    if (md) return md[1];
     var m = text.match(/https?:\/\/[\w\d\-._~:/?#\[\]@!$&'()*+,;=%]+/);
-    return m ? m[0] : null;
+    return m ? m[0].replace(/[.,;:)]+$/, '') : null;
   }
 
   function openModal(app) {
