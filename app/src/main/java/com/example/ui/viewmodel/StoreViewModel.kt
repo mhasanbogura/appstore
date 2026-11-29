@@ -61,7 +61,7 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
     private val _autoUpdateCheck = MutableStateFlow(prefs.getBoolean("auto_update_check", true))
     val autoUpdateCheck = _autoUpdateCheck.asStateFlow()
 
-    private val _autoDownloadUpdates = MutableStateFlow(prefs.getBoolean("auto_download_updates", false))
+    private val _autoDownloadUpdates = MutableStateFlow(prefs.getBoolean("auto_download_updates", true))
     val autoDownloadUpdates = _autoDownloadUpdates.asStateFlow()
 
     private val _autoDeleteDownloads = MutableStateFlow(prefs.getBoolean("auto_delete_downloads", true))
@@ -314,9 +314,15 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
         // Background update check always runs (no toggle in settings)
         prefs.edit().putBoolean("auto_update_check", true).apply()
         _autoUpdateCheck.value = true
-        if (!prefs.contains("auto_download_updates")) {
-            prefs.edit().putBoolean("auto_download_updates", false).apply()
+        // Auto-update (download + install) is on by default. Older versions stored
+        // the old opt-in default of false, so migrate those installs once.
+        if (prefs.getInt("auto_download_defaults_version", 0) < 1) {
+            prefs.edit()
+                .putBoolean("auto_download_updates", true)
+                .putInt("auto_download_defaults_version", 1)
+                .apply()
         }
+        _autoDownloadUpdates.value = prefs.getBoolean("auto_download_updates", true)
         NotificationHelper.init(application)
         refreshInstalledPackages()
         if (_autoDeleteDownloads.value) cleanupOldDownloads()

@@ -91,7 +91,7 @@ class UpdateCheckWorker(
         if (installed.isEmpty()) return true
 
         val prefs = applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val autoDownload = prefs.getBoolean("auto_download_updates", false)
+        val autoDownload = prefs.getBoolean("auto_download_updates", true)
         val selfPkg = applicationContext.packageName
         var hadFailures = false
         var newerCount = 0
@@ -203,7 +203,7 @@ class UpdateCheckWorker(
             workManager.cancelUniqueWork("update_check_retry")
             return
         }
-        if (!prefs.getBoolean("auto_download_updates", false)) {
+        if (!prefs.getBoolean("auto_download_updates", true)) {
             // Notification-only mode: nothing to retry, the periodic check covers it.
             prefs.edit().putInt("update_retry_attempts", 0).apply()
             return
