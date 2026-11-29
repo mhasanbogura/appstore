@@ -81,7 +81,8 @@ body {
 @keyframes spin { to { transform: rotate(360deg); } }
 
 /* ---------- home ---------- */
-.view { max-width: 900px; margin: 0 auto; padding: 0 16px 32px; }
+/* Cards and header share the same full-width, 16px-inset column. */
+.view { padding: 0 16px 32px; }
 .toolbar { display: flex; flex-direction: column; gap: 10px; padding: 4px 0 12px; }
 .search-row {
   display: flex; align-items: center; gap: 8px;
@@ -133,8 +134,8 @@ body {
 /* ---------- settings ---------- */
 .page-head { display: flex; align-items: center; gap: 12px; padding: 4px 0 12px; }
 .page-head .back-btn { background: var(--surface); border: 1px solid var(--border); }
-.page-head h2 { font-size: 22px; line-height: 26px; font-weight: 700; margin: 0; }
-.page-sub { font-size: 10px; line-height: 14px; color: var(--text-2); margin-top: 2px; }
+.page-head h2 { font-size: 26px; line-height: 32px; font-weight: 700; margin: 0; }
+.page-sub { font-size: 12px; line-height: 16px; font-weight: 500; color: var(--text-2); margin-top: 2px; }
 .settings-wrap { display: flex; flex-direction: column; gap: 10px; padding-top: 16px; }
 .card {
   background: var(--surface); border: 1px solid var(--border);

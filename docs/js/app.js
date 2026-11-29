@@ -332,11 +332,19 @@
   }
 
   function inlineMd(s) {
-    // escape, unescape md, bold, links (mirrors the Android app dialog)
+    // escape, unescape md, bold, markdown links, then bare URLs
     s = s.replace(/\\_/g, '_');
     s = esc(s);
     s = s.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
+    // [text](url) -> <a>text</a>. Held as placeholders so the bare-URL pass
+    // below cannot wrap the href or the link text a second time.
+    var mdLinks = [];
+    s = s.replace(/\[([^\[\]]+)\]\((https?:\/\/[^\s)]+)\)/g, function (m, text, url) {
+      mdLinks.push('<a href="' + url + '" target="_blank" rel="noopener">' + text + '</a>');
+      return '\u0000L' + (mdLinks.length - 1) + '\u0000';
+    });
     s = s.replace(/(https?:\/\/[\w\d\-._~:/?#\[\]@!$&'()*+,;=%]+)/g, '<a href="$1" target="_blank" rel="noopener">$1</a>');
+    s = s.replace(/\u0000L(\d+)\u0000/g, function (m, i) { return mdLinks[+i]; });
     return s;
   }
 
@@ -584,7 +592,12 @@
 
   $('modalClose').addEventListener('click', closeModal);
   $('modal').addEventListener('click', function (e) { if (e.target === $('modal')) closeModal(); });
-  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeModal(); });
+  document.addEventListener('keydown', function (e) {
+    if (e.key !== 'Escape') return;
+    if (!$('modal').hidden) { closeModal(); return; }
+    // Settings has no back button: Escape (or browser Back) returns home.
+    if (currentView === 'settings') show('home');
+  });
 
   var btnRefresh = $('btnRefresh');
   btnRefresh.addEventListener('click', function () {
@@ -597,7 +610,6 @@
     show(currentView === 'settings' ? 'home' : 'settings');
   });
   $('btnBrand').addEventListener('click', function () { show('home'); });
-  $('btnBackHome').addEventListener('click', function () { show('home'); });
 
   var darkToggle = $('darkToggle');
   if (darkToggle) {
