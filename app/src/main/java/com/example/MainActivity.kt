@@ -1011,7 +1011,7 @@ fun StoreTab(
             OutlinedTextField(
                 value = query,
                 onValueChange = { query = it },
-                placeholder = { Text("Search apps by name or package...") },
+                placeholder = { Text("Search apps") },
                 leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
                 trailingIcon = {
                     if (query.isNotEmpty()) {
@@ -2340,6 +2340,31 @@ private fun AnnotatedString.Builder.appendTextWithUrls(text: String) {
     }
 }
 
+private fun AnnotatedString.Builder.appendBoldStripped(segment: String) {
+    val boldPattern = Regex("""\*\*([^*]+)\*\*""")
+    var idx = 0
+    for (b in boldPattern.findAll(segment)) {
+        if (b.range.first > idx) append(unescapeMarkdown(segment.substring(idx, b.range.first)))
+        withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(unescapeMarkdown(b.groupValues[1])) }
+        idx = b.range.last + 1
+    }
+    if (idx < segment.length) append(unescapeMarkdown(segment.substring(idx)))
+}
+
+// Renders markdown links [Label](url) as clickable, styled label text and strips bold marks.
+private fun buildMarkdownLinkText(text: String): AnnotatedString = buildAnnotatedString {
+    val linkPattern = Regex("""\[([^\]]+)\]\((https?://[^)\s]+)\)""")
+    var start = 0
+    for (m in linkPattern.findAll(text)) {
+        if (m.range.first > start) appendBoldStripped(text.substring(start, m.range.first))
+        pushStringAnnotation("URL", m.groupValues[2])
+        withStyle(SpanStyle(color = Color(0xFF8AB4F8), textDecoration = TextDecoration.Underline)) { append(m.groupValues[1]) }
+        pop()
+        start = m.range.last + 1
+    }
+    if (start < text.length) appendBoldStripped(text.substring(start))
+}
+
 private fun AnnotatedString.Builder.appendBareUrls(text: String, urlPattern: Regex) {
     var lastIdx = 0
     for (match in urlPattern.findAll(text)) {
@@ -3329,6 +3354,7 @@ fun SettingsTab(
                                     Text("App Store", fontSize = 16.sp, fontWeight = FontWeight.Bold)
                                     Spacer(modifier = Modifier.height(4.dp))
                                     if (aboutDesc.isNotEmpty()) {
+                                        val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
                                         Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                             for (line in aboutDesc.lines()) {
                                                 val trimmed = line.trim()
@@ -3339,14 +3365,32 @@ fun SettingsTab(
                                                     Text(text = headingText, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                                                 } else if (trimmed.startsWith("* ") || trimmed.startsWith("- ")) {
                                                     val bulletText = trimmed.removePrefix("* ").removePrefix("- ")
-                                                    val parts = bulletText.split(" — ", limit = 2)
+                                                    val bulletAnnotated = buildMarkdownLinkText(bulletText)
                                                     Row(modifier = Modifier.padding(start = 4.dp, top = 2.dp)) {
                                                         Text("\u2022 ", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                                        if (parts.size == 2) { val label = parts[0].replace("**", ""); Text(label, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant); Text(" \u2014 ${parts[1]}", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) } else { Text(bulletText.replace("**", ""), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                                                        ClickableText(
+                                                            text = bulletAnnotated,
+                                                            style = TextStyle(fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, lineHeight = 18.sp),
+                                                            modifier = Modifier.weight(1f, fill = false),
+                                                            onClick = { offset ->
+                                                                bulletAnnotated.getStringAnnotations("URL", offset, offset).firstOrNull()?.let { annotation ->
+                                                                    try { uriHandler.openUri(annotation.item) } catch (_: Exception) { }
+                                                                }
+                                                            }
+                                                        )
                                                     }
                                                 } else {
+                                                    val bodyAnnotated = buildMarkdownLinkText(trimmed)
                                                     Spacer(modifier = Modifier.height(4.dp))
-                                                    Text(text = trimmed.replace("**", ""), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Justify, lineHeight = 20.sp)
+                                                    ClickableText(
+                                                        text = bodyAnnotated,
+                                                        style = TextStyle(fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, lineHeight = 20.sp),
+                                                        onClick = { offset ->
+                                                            bodyAnnotated.getStringAnnotations("URL", offset, offset).firstOrNull()?.let { annotation ->
+                                                                try { uriHandler.openUri(annotation.item) } catch (_: Exception) { }
+                                                            }
+                                                        }
+                                                    )
                                                 }
                                             }
                                         }

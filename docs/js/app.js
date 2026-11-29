@@ -410,6 +410,7 @@
     $('mPkg').textContent = app.platform === 'Windows' ? '' : app.packageName;
     $('mPkg').style.display = app.platform === 'Windows' ? 'none' : '';
     $('mVer').textContent = 'v' + app.versionName + (app.size ? ' • ' + fmtSize(app.size) : '');
+    $('modalClose').style.display = '';
     $('mDesc').innerHTML = 'Loading description...';
     $('mActions').innerHTML = '';
     $('modal').hidden = false;
@@ -506,7 +507,28 @@
     return esc(v);
   }
 
+  // Same icon set/colours as the Android Contact dialog.
+  function contactIcon(label) {
+    var l = label.toLowerCase();
+    var svg = function (d, color) {
+      return '<svg viewBox="0 0 24 24" width="18" height="18" fill="' + color + '" aria-hidden="true">' + d + '</svg>';
+    };
+    if (l.indexOf('whatsapp') !== -1) return svg('<path d="M12.04 2C6.58 2 2.13 6.45 2.13 11.91c0 1.75.46 3.45 1.32 4.95L2 22l5.25-1.38a9.9 9.9 0 0 0 4.79 1.22c5.46 0 9.91-4.45 9.91-9.91S17.5 2 12.04 2zm5.8 14.09c-.24.68-1.42 1.3-1.95 1.35-.53.05-1.03.24-3.48-.72-2.95-1.16-4.81-4.2-4.96-4.4-.14-.19-1.17-1.56-1.17-2.98s.74-2.12 1.01-2.41c.26-.29.58-.36.77-.36.19 0 .39 0 .56.01.18.01.42-.07.66.5.24.58.82 2 .89 2.14.07.14.12.31.03.5-.09.19-.14.31-.29.48-.14.17-.3.38-.43.51-.14.14-.29.29-.12.58.17.29.75 1.24 1.61 2.01 1.11.99 2.04 1.3 2.33 1.44.29.14.46.12.63-.07.17-.19.72-.84.91-1.13.19-.29.39-.24.65-.14.26.1 1.68.79 1.97.94.29.14.48.22.55.34.07.12.07.72-.17 1.4z"/>', '#25D366');
+    if (l.indexOf('messenger') !== -1) return svg('<path d="M12 2C6.36 2 2 6.13 2 11.7c0 2.91 1.19 5.44 3.14 7.17.16.14.26.35.27.57l.05 1.78c.02.57.6.94 1.12.71l1.99-.88c.17-.07.36-.09.54-.04 1.03.28 2.12.43 3.25.43 5.64 0 10-4.13 10-9.7C22 6.13 17.64 2 12 2zm6 7.46-2.94 4.66c-.47.74-1.47.93-2.18.41l-2.34-1.75a.6.6 0 0 0-.72 0l-3.16 2.4c-.42.32-.97-.18-.69-.63l2.94-4.66c.47-.74 1.47-.93 2.18-.41l2.34 1.75a.6.6 0 0 0 .72 0l3.16-2.4c.42-.32.97.18.69.63z"/>', '#0084FF');
+    if (l.indexOf('instagram') !== -1) return svg('<path d="M7 2h10a5 5 0 0 1 5 5v10a5 5 0 0 1-5 5H7a5 5 0 0 1-5-5V7a5 5 0 0 1 5-5zm0 2a3 3 0 0 0-3 3v10a3 3 0 0 0 3 3h10a3 3 0 0 0 3-3V7a3 3 0 0 0-3-3H7zm5 3.5a4.5 4.5 0 1 1 0 9 4.5 4.5 0 0 1 0-9zm0 2a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5zm5.25-3.25a1 1 0 1 1 0 2 1 1 0 0 1 0-2z"/>', '#E4405F');
+    if (l.indexOf('github') !== -1) return svg('<path d="M12 .5C5.65.5.5 5.65.5 12a11.5 11.5 0 0 0 7.86 10.92c.58.1.79-.25.79-.55v-1.93c-3.2.7-3.88-1.54-3.88-1.54-.52-1.33-1.28-1.68-1.28-1.68-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.68 0-1.25.45-2.28 1.19-3.08-.12-.29-.51-1.46.11-3.04 0 0 .96-.31 3.15 1.18a10.9 10.9 0 0 1 5.74 0c2.18-1.49 3.14-1.18 3.14-1.18.63 1.58.24 2.75.12 3.04.74.8 1.19 1.83 1.19 3.08 0 4.41-2.69 5.38-5.25 5.67.41.35.78 1.05.78 2.13v3.16c0 .3.2.66.8.55A11.5 11.5 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5z"/>', '#9E9E9E');
+    if (/mobile|phone|call/.test(l)) return svg('<path d="M6.62 10.79a15.05 15.05 0 0 0 6.59 6.59l2.2-2.2a1 1 0 0 1 1.02-.24c1.12.37 2.33.57 3.57.57a1 1 0 0 1 1 1V20a1 1 0 0 1-1 1C10.85 21 3 13.15 3 3.99A1 1 0 0 1 4 3h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.57a1 1 0 0 1-.25 1.02l-2.2 2.2z"/>', '#6750A4');
+    if (l.indexOf('facebook') !== -1) return svg('<path d="M22 12a10 10 0 1 0-11.56 9.88v-6.99H7.9V12h2.54V9.8c0-2.5 1.49-3.89 3.77-3.89 1.09 0 2.24.2 2.24.2v2.46h-1.26c-1.24 0-1.63.77-1.63 1.56V12h2.78l-.44 2.89h-2.34v6.99A10 10 0 0 0 22 12z"/>', '#1877F2');
+    if (l.indexOf('telegram') !== -1) return svg('<path d="M9.78 18.65l.28-4.23 7.68-6.92c.34-.31-.07-.46-.52-.19L7.74 13.3 3.64 12c-.88-.25-.89-.86.2-1.3l15.97-6.16c.73-.33 1.43.18 1.15 1.3l-2.72 12.81c-.19.91-.74 1.13-1.5.71l-4.06-3-1.9 1.86c-.19.19-.36.35-.7.35z"/>', '#0088CC');
+    if (l.indexOf('email') !== -1 || l.indexOf('mail') !== -1) return svg('<path d="M20 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2zm0 4-8 5-8-5V6l8 5 8-5z"/>', '#6750A4');
+    if (l.indexOf('twitter') !== -1 || /^\s*x\s*$/.test(l)) return svg('<path d="M18.9 2H22l-6.8 7.8L23 22h-6.2l-4.9-6.4L6.3 22H3.2l7.3-8.3L2 2h6.4l4.4 5.8L18.9 2zm-1.1 18h1.7L7.3 3.8H5.5L17.8 20z"/>', '#6750A4');
+    if (l.indexOf('website') !== -1 || l.indexOf('web') !== -1) return svg('<path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm6.93 6h-2.95a15.5 15.5 0 0 0-1.38-3.56A8 8 0 0 1 18.93 8zM12 4.04c.83 1.2 1.48 2.53 1.91 3.96h-3.82A13.6 13.6 0 0 1 12 4.04zM4.26 14a8.1 8.1 0 0 1 0-4h3.38a16.6 16.6 0 0 0 0 4H4.26zm.81 2h2.95c.32 1.25.78 2.45 1.38 3.56A8 8 0 0 1 5.07 16zm2.95-8H5.07a8 8 0 0 1 4.33-3.56A15.5 15.5 0 0 0 8.02 8zM12 19.96a13.6 13.6 0 0 1-1.91-3.96h3.82A13.6 13.6 0 0 1 12 19.96zM14.34 14H9.66a14.7 14.7 0 0 1 0-4h4.68a14.7 14.7 0 0 1 0 4zm.26 5.56c.6-1.11 1.06-2.31 1.38-3.56h2.95a8 8 0 0 1-4.33 3.56zM16.36 14a16.6 16.6 0 0 0 0-4h3.38a8.1 8.1 0 0 1 0 4h-3.38z"/>', '#6750A4');
+    if (l.indexOf('location') !== -1 || l.indexOf('address') !== -1) return svg('<path d="M12 2a7 7 0 0 0-7 7c0 5.25 7 13 7 13s7-7.75 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z"/>', '#6750A4');
+    return svg('<path d="M12 12a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm7 4h1a1 1 0 0 0 1-1v-6a1 1 0 0 0-1-1h-1a1 1 0 0 1-1-1 2 2 0 0 0-2-2H8a2 2 0 0 0-2 2 1 1 0 0 1-1 1H4a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h1a1 1 0 0 1 1 1 2 2 0 0 0 2 2h8a2 2 0 0 0 2-2 1 1 0 0 1 1-1z"/>', '#6750A4');
+  }
+
   function openAbout() {
+    $('modalClose').style.display = 'none';
     $('mIcon').src = 'icons/icon.png';
     $('mDownload').style.display = '';
     $('mDownload').textContent = 'Get Android App';
@@ -531,6 +553,7 @@
   }
 
   function openContact() {
+    $('modalClose').style.display = 'none';
     $('mIcon').src = 'icons/icon.png';
     $('mDownload').style.display = 'none';
     $('mName').textContent = 'Contact Developer';
@@ -556,7 +579,7 @@
         var l = e.label.toLowerCase();
         return l !== 'name' && l !== 'developer' && l !== 'description';
       }).map(function (e) {
-        return '<a class="btn-outline contact-btn" href="' + esc(contactHref(e.label, e.value)) + '" target="_blank" rel="noopener">' + esc(e.label) + '</a>';
+        return '<a class="btn-outline contact-btn" href="' + esc(contactHref(e.label, e.value)) + '" target="_blank" rel="noopener">' + contactIcon(e.label) + '<span>' + esc(e.label) + '</span></a>';
       }).join('');
       $('mDesc').innerHTML = html || 'No contact info.';
     }).catch(function () { $('mDesc').textContent = 'Contact info not available.'; });

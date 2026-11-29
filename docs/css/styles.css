@@ -196,6 +196,7 @@ hr.set-div { border: 0; border-top: 1px solid var(--border); margin: 0 12px; }
 .contact-list a { color: var(--primary); text-decoration: none; word-break: break-all; }
 .contact-desc { font-size: 14px; color: var(--text-2); margin: 0 0 14px; text-align: center; line-height: 1.55; }
 .contact-btn { margin-bottom: 8px; text-align: center; word-break: break-word; }
+.contact-btn svg { flex-shrink: 0; }
 .contact-btn:last-child { margin-bottom: 0; }
 .btn-primary {
   display: inline-flex; align-items: center; justify-content: center;
