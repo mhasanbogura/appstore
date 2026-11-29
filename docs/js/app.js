@@ -468,6 +468,23 @@
     return entries;
   }
 
+  function contactHref(label, value) {
+    var l = label.toLowerCase(), v = (value || '').trim();
+    var digits = v.replace(/[^0-9+]/g, '');
+    if (/mobile|phone|call/.test(l)) return 'tel:' + v;
+    if (l.indexOf('whatsapp') !== -1) return 'https://wa.me/' + (digits || v);
+    if (l.indexOf('messenger') !== -1) return 'https://m.me/' + v;
+    if (l.indexOf('instagram') !== -1) return 'https://instagram.com/' + v;
+    if (l.indexOf('facebook') !== -1) return 'https://facebook.com/' + v;
+    if (l.indexOf('telegram') !== -1) return 'https://t.me/' + v;
+    if (l.indexOf('email') !== -1 || l.indexOf('mail') !== -1) return 'mailto:' + v;
+    if (l.indexOf('twitter') !== -1 || /^\s*x\s*$/.test(l)) return 'https://x.com/' + v;
+    if (l.indexOf('github') !== -1) return 'https://github.com/' + v;
+    if (l.indexOf('website') !== -1 || l.indexOf('web') !== -1) return /^https?:\/\//i.test(v) ? v : 'https://' + v;
+    if (l.indexOf('location') !== -1 || l.indexOf('address') !== -1) return 'https://maps.google.com/?q=' + encodeURIComponent(v);
+    return v;
+  }
+
   function linkifyContact(value) {
     var v = value;
     if (/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v)) return '<a href="mailto:' + esc(v) + '">' + esc(v) + '</a>';
@@ -495,8 +512,12 @@
     findFileByPrefix(ROOT_FOLDER, 'App Store_', '.md').then(function (f) {
       if (!f) throw new Error('no md');
       return fetchMd(f.id);
-    }).then(function (t) { $('mDesc').textContent = (t || '').trim() || 'No description.'; })
-      .catch(function () { $('mDesc').textContent = 'A modern app store that syncs apps from Google Drive.'; });
+    }).then(function (t) {
+      var clean = (t || '').trim();
+      $('mDesc').innerHTML = clean ? renderMd(clean) : '<p>No description.</p>';
+    }).catch(function () {
+      $('mDesc').innerHTML = '<p>A modern app store that syncs apps from Google Drive.</p>';
+    });
   }
 
   function openContact() {
@@ -517,13 +538,16 @@
       var nameE = entries.find(function (e) { return e.label.toLowerCase() === 'name'; });
       var descE = entries.find(function (e) { return e.label.toLowerCase() === 'description'; });
       if (nameE) $('mName').textContent = nameE.value;
+      // Same layout as the app's Contact dialog: name as title, description,
+      // then one full-width button per contact entry.
       var html = '';
       if (descE) html += '<p class="contact-desc">' + esc(descE.value) + '</p>';
-      html += '<div class="contact-list">' + entries.filter(function (e) {
-        return e.label.toLowerCase() !== 'name' && e.label.toLowerCase() !== 'description';
+      html += entries.filter(function (e) {
+        var l = e.label.toLowerCase();
+        return l !== 'name' && l !== 'developer' && l !== 'description';
       }).map(function (e) {
-        return '<div><div class="dim" style="font-size:12px">' + esc(e.label) + '</div><div>' + linkifyContact(e.value) + '</div></div>';
-      }).join('') + '</div>';
+        return '<a class="btn-outline contact-btn" href="' + esc(contactHref(e.label, e.value)) + '" target="_blank" rel="noopener">' + esc(e.label) + '</a>';
+      }).join('');
       $('mDesc').innerHTML = html || 'No contact info.';
     }).catch(function () { $('mDesc').textContent = 'Contact info not available.'; });
   }
