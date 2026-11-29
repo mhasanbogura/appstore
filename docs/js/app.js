@@ -545,6 +545,8 @@
     currentView = view;
     $('view-home').hidden = view !== 'home';
     $('view-settings').hidden = view !== 'settings';
+    // Settings has its own "Settings" heading, like the app's Settings tab.
+    document.querySelector('.topbar').hidden = view === 'settings';
     $('btnSettings').style.opacity = view === 'settings' ? '0.45' : '1';
     window.scrollTo(0, 0);
     if (push !== false) {
@@ -595,6 +597,7 @@
     show(currentView === 'settings' ? 'home' : 'settings');
   });
   $('btnBrand').addEventListener('click', function () { show('home'); });
+  $('btnBackHome').addEventListener('click', function () { show('home'); });
 
   var darkToggle = $('darkToggle');
   if (darkToggle) {

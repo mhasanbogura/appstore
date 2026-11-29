@@ -69,6 +69,8 @@ body {
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .topbar .icon-btn { color: var(--primary); }
+/* display: flex would otherwise beat the [hidden] attribute. */
+.topbar[hidden] { display: none; }
 .icon-btn {
   background: transparent; border: 0; border-radius: 10px;
   width: 40px; height: 40px; display: inline-flex; align-items: center; justify-content: center;
@@ -133,7 +135,7 @@ body {
 .page-head .back-btn { background: var(--surface); border: 1px solid var(--border); }
 .page-head h2 { font-size: 22px; line-height: 26px; font-weight: 700; margin: 0; }
 .page-sub { font-size: 10px; line-height: 14px; color: var(--text-2); margin-top: 2px; }
-.settings-wrap { display: flex; flex-direction: column; gap: 10px; padding-top: 4px; }
+.settings-wrap { display: flex; flex-direction: column; gap: 10px; padding-top: 16px; }
 .card {
   background: var(--surface); border: 1px solid var(--border);
   border-radius: var(--radius); padding: 16px;
