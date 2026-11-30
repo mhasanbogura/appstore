@@ -225,6 +225,9 @@ class MainActivity : ComponentActivity() {
         // Refresh installed packages list when coming back to the app (e.g. after install)
         viewModel.refreshInstalledPackages()
         viewModel.checkForUpdatesAndNotify()
+        // Surface the self-update (force update) popup on return to the app too,
+        // but only when the Auto Updates toggle is on.
+        if (viewModel.autoDownloadUpdates.value) viewModel.checkSelfUpdate { }
     }
 }
 
@@ -249,6 +252,7 @@ fun AppStoreApp(viewModel: StoreViewModel, authViewModel: AuthViewModel, selecte
 
     val useDeviceThemeState by viewModel.useDeviceTheme.collectAsState()
     val isDarkModeState by viewModel.isDarkMode.collectAsState()
+    val autoDownloadUpdates by viewModel.autoDownloadUpdates.collectAsState()
     val effectiveDark = if (useDeviceThemeState) isSystemInDarkTheme() else isDarkModeState
     val iconBorderColor = if (isSystemInDarkTheme()) Color(0xFFE5E4E2) else Color(0xFF333333)
 
@@ -256,8 +260,10 @@ fun AppStoreApp(viewModel: StoreViewModel, authViewModel: AuthViewModel, selecte
         // Check for a self-update FIRST with a fresh DB read (never the possibly-stale
         // StateFlow). The forceSync inside checkSelfUpdate also refreshes every other
         // app, so the "no update" case needs no extra sync pass.
+        // The force (self-update) popup only auto-shows when the Auto Updates toggle
+        // is on; otherwise it is reachable only via "Update App" in Settings.
         viewModel.checkSelfUpdate { hasUpdate ->
-            if (hasUpdate) onShowSelfUpdateDialogChange(true)
+            if (hasUpdate && autoDownloadUpdates) onShowSelfUpdateDialogChange(true)
         }
     }
 
@@ -322,9 +328,16 @@ fun AppStoreApp(viewModel: StoreViewModel, authViewModel: AuthViewModel, selecte
     LaunchedEffect(syncCount) {
         if (syncCount > 0) {
             viewModel.checkSelfUpdateNow { hasUpdate ->
-                if (hasUpdate) onShowSelfUpdateDialogChange(true)
+                if (hasUpdate && autoDownloadUpdates) onShowSelfUpdateDialogChange(true)
             }
         }
+    }
+
+    // Force-update (self-update) popup must appear even when background
+    // auto-download is turned off: react to the ViewModel's availability flag.
+    val selfUpdateAvailable by viewModel.selfUpdateAvailable.collectAsState()
+    LaunchedEffect(selfUpdateAvailable, autoDownloadUpdates) {
+        if (selfUpdateAvailable && autoDownloadUpdates) onShowSelfUpdateDialogChange(true)
     }
 
     if (showSelfUpdateDialog) {

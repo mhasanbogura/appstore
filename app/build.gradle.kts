@@ -250,6 +250,77 @@ tasks.register("publishToDrive") {
     }
 }
 
+// Skeleton RELEASE_NOTES.md is reset to after a successful publish.
+val emptyReleaseNotes = """
+    <!-- Notes for the NEXT release: fill New / Changes / Fixes, delete empty headings. -->
+
+    ## New
+
+    ## Changes
+
+    ## Fixes
+
+""".trimIndent()
+
+// Collect the notes for a release before publishing:
+//   gradlew addReleaseNotes -Pnew="..." -Pchanges="..." -Pfixes="..."
+// Separate several bullets in one flag with " | ". The entries land in the
+// matching section of RELEASE_NOTES.md and ship with the next release.
+tasks.register("addReleaseNotes") {
+    group = "publishing"
+    description = "Appends New / Changes / Fixes entries to RELEASE_NOTES.md for the next release."
+    notCompatibleWithConfigurationCache("Writes RELEASE_NOTES.md from ad-hoc -P values")
+    doLast {
+        val notesFile = project.rootProject.file("RELEASE_NOTES.md")
+        val lines = (if (notesFile.isFile) notesFile.readText() else emptyReleaseNotes)
+            .lines().toMutableList()
+
+        fun entries(key: String): List<String> =
+            (project.findProperty(key) as String?)
+                ?.split("|")
+                ?.map { it.trim().removePrefix("- ").trim() }
+                ?.filter { it.isNotEmpty() }
+                ?: emptyList()
+
+        var added = 0
+        for ((heading, key) in listOf("New" to "new", "Changes" to "changes", "Fixes" to "fixes")) {
+            val items = entries(key)
+            if (items.isEmpty()) continue
+            val header = "## $heading"
+            val bullets = items.map { "- $it" }
+            val hIdx = lines.indexOfFirst { it.trim() == header }
+
+            if (hIdx < 0) {
+                if (lines.isNotEmpty() && lines.last().isNotBlank()) lines.add("")
+                lines.addAll(listOf(header, "") + bullets + "")
+                added += bullets.size
+                continue
+            }
+
+            // Insert after the section's existing entries, before the next heading.
+            var end = lines.size
+            for (i in hIdx + 1 until lines.size) {
+                if (lines[i].startsWith("## ")) { end = i; break }
+            }
+            var insertAt = end
+            while (insertAt > hIdx + 1 && lines[insertAt - 1].isBlank()) insertAt--
+            val block = if (insertAt == hIdx + 1) listOf("") + bullets else bullets
+            lines.addAll(insertAt, block)
+            added += bullets.size
+        }
+
+        if (added == 0) {
+            logger.warn(
+                "No notes added. Pass -Pnew=... -Pchanges=... -Pfixes=... " +
+                    "(separate multiple bullets with ' | ')."
+            )
+            return@doLast
+        }
+        notesFile.writeText(lines.joinToString("\n").trimEnd() + "\n")
+        logger.lifecycle("RELEASE_NOTES.md: added $added entr${if (added == 1) "y" else "ies"}")
+    }
+}
+
 tasks.register("releaseToGitHub") {
     dependsOn("publishToDrive")
     doLast {
@@ -281,13 +352,31 @@ tasks.register("releaseToGitHub") {
             .redirectErrorStream(true)
             .start().waitFor()
 
+        // Release body = the New / Changes / Fixes list from RELEASE_NOTES.md,
+        // published as-is (no version/package stamp). Falls back to GitHub's
+        // generated notes when that file has no entries.
+        val notesFile = project.rootProject.file("RELEASE_NOTES.md")
+        // Drop maintenance comments; a template with no bullets counts as empty.
+        val notes = if (notesFile.isFile)
+            notesFile.readText().replace(Regex("(?s)<!--.*?-->"), "").trim()
+        else ""
+        val hasNotes = notes.lines().any { it.trimStart().startsWith("- ") }
+        val bodyFile = file("build/outputs/apk/debug/release-notes.md")
+        if (hasNotes) {
+            bodyFile.parentFile.mkdirs()
+            bodyFile.writeText(notes + "\n")
+        }
+
         // Create release with APK
-        val pb = ProcessBuilder(
+        val ghArgs = mutableListOf(
             "gh", "release", "create", tagName,
             "--title", releaseName,
-            "--generate-notes",
-            releaseApk.absolutePath
         )
+        if (hasNotes) ghArgs += listOf("--notes-file", bodyFile.absolutePath)
+        else ghArgs += "--generate-notes"
+        ghArgs += releaseApk.absolutePath
+
+        val pb = ProcessBuilder(ghArgs)
         pb.directory(project.rootDir)
         pb.redirectErrorStream(true)
         val proc = pb.start()
@@ -297,6 +386,11 @@ tasks.register("releaseToGitHub") {
         if (exitCode == 0) {
             logger.lifecycle("GitHub release published: $tagName")
             logger.lifecycle(output.trim())
+            if (hasNotes) {
+                // These notes are live now; start the next release clean.
+                notesFile.writeText(emptyReleaseNotes)
+                logger.lifecycle("RELEASE_NOTES.md reset for the next release")
+            }
         } else {
             logger.error("GitHub release failed (exit $exitCode): $output")
         }

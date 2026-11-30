@@ -546,7 +546,18 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun forceSync(callback: (() -> Unit)? = null) {
-        if (_isSyncing.value) { callback?.invoke(); return }
+        if (_isSyncing.value) {
+            // An existing sync is running: don't start another one, but wait
+            // for it to finish before reporting, so callers (e.g. the self-update
+            // popup) read the freshly populated DB instead of an empty/stale one.
+            if (callback != null) {
+                viewModelScope.launch {
+                    try { _isSyncing.filter { !it }.first() } catch (_: Exception) { }
+                    callback.invoke()
+                }
+            }
+            return
+        }
         viewModelScope.launch {
             try {
                 _isSyncing.value = true
@@ -639,15 +650,33 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
     // Fresh self-update check after a Drive sync. Reads the app row directly from the
     // database (never the mapped selfUpdateApp StateFlow, which can still hold stale
     // data right after a sync) and reports whether a newer self-version exists.
+    // Exposed so the UI can show the self-update (force update) popup even when
+    // background auto-download is off. Set whenever a newer self-version exists.
+    private val _selfUpdateAvailable = MutableStateFlow(false)
+    val selfUpdateAvailable = _selfUpdateAvailable.asStateFlow()
+
     fun checkSelfUpdate(onResult: (Boolean) -> Unit) {
         forceSync {
-            viewModelScope.launch { onResult(readSelfUpdateState()) }
+            viewModelScope.launch {
+                val result = readSelfUpdateState()
+                if (result) _selfUpdateAvailable.value = true
+                onResult(result)
+            }
         }
     }
 
     // Same fresh check WITHOUT a sync - used right after any sync completed.
     fun checkSelfUpdateNow(onResult: (Boolean) -> Unit) {
-        viewModelScope.launch { onResult(readSelfUpdateState()) }
+        viewModelScope.launch {
+            // Wait for any in-flight sync so we read the freshly populated DB
+            // instead of an empty/stale one (matters when auto-download is off).
+            if (_isSyncing.value) {
+                try { _isSyncing.filter { !it }.first() } catch (_: Exception) { }
+            }
+            val result = readSelfUpdateState()
+            if (result) _selfUpdateAvailable.value = true
+            onResult(result)
+        }
     }
 
     private suspend fun readSelfUpdateState(): Boolean {
