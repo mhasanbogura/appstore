@@ -1,7 +1,5 @@
-<!-- Notes for the NEXT release: fill New / Changes / Fixes, delete empty headings. -->
+<!-- Notes for the NEXT release: add New Features / Improvements entries, delete empty headings. -->
 
-## New
+## New Features
 
-## Changes
-
-## Fixes
+## Improvements

@@ -252,23 +252,21 @@ tasks.register("publishToDrive") {
 
 // Skeleton RELEASE_NOTES.md is reset to after a successful publish.
 val emptyReleaseNotes = """
-    <!-- Notes for the NEXT release: fill New / Changes / Fixes, delete empty headings. -->
+    <!-- Notes for the NEXT release: add New Features / Improvements entries, delete empty headings. -->
 
-    ## New
+    ## New Features
 
-    ## Changes
-
-    ## Fixes
+    ## Improvements
 
 """.trimIndent()
 
 // Collect the notes for a release before publishing:
 //   gradlew addReleaseNotes -Pnew="..." -Pchanges="..." -Pfixes="..."
-// Separate several bullets in one flag with " | ". The entries land in the
-// matching section of RELEASE_NOTES.md and ship with the next release.
+// Separate several bullets in one flag with " | ". New entries go to
+// "New Features"; changes and fixes both go to "Improvements".
 tasks.register("addReleaseNotes") {
     group = "publishing"
-    description = "Appends New / Changes / Fixes entries to RELEASE_NOTES.md for the next release."
+    description = "Appends New Features / Improvements entries to RELEASE_NOTES.md for the next release."
     notCompatibleWithConfigurationCache("Writes RELEASE_NOTES.md from ad-hoc -P values")
     doLast {
         val notesFile = project.rootProject.file("RELEASE_NOTES.md")
@@ -282,9 +280,14 @@ tasks.register("addReleaseNotes") {
                 ?.filter { it.isNotEmpty() }
                 ?: emptyList()
 
+        // Changes and fixes are both "Improvements" in the published release.
+        val sections = listOf(
+            "New Features" to entries("new"),
+            "Improvements" to (entries("changes") + entries("fixes")),
+        )
+
         var added = 0
-        for ((heading, key) in listOf("New" to "new", "Changes" to "changes", "Fixes" to "fixes")) {
-            val items = entries(key)
+        for ((heading, items) in sections) {
             if (items.isEmpty()) continue
             val header = "## $heading"
             val bullets = items.map { "- $it" }
@@ -352,15 +355,38 @@ tasks.register("releaseToGitHub") {
             .redirectErrorStream(true)
             .start().waitFor()
 
-        // Release body = the New / Changes / Fixes list from RELEASE_NOTES.md,
-        // published as-is (no version/package stamp). Falls back to GitHub's
-        // generated notes when that file has no entries.
+        // Release body = the New Features / Improvements sections from
+        // RELEASE_NOTES.md. Sections with no entries are dropped, so an empty
+        // heading never shows up in the release. Falls back to GitHub's
+        // generated notes when there is nothing to publish.
         val notesFile = project.rootProject.file("RELEASE_NOTES.md")
-        // Drop maintenance comments; a template with no bullets counts as empty.
-        val notes = if (notesFile.isFile)
-            notesFile.readText().replace(Regex("(?s)<!--.*?-->"), "").trim()
-        else ""
-        val hasNotes = notes.lines().any { it.trimStart().startsWith("- ") }
+        fun notesWithoutEmptySections(text: String): String {
+            val sections = mutableListOf<Pair<String, MutableList<String>>>()
+            var heading: String? = null
+            var body = mutableListOf<String>()
+            fun flush() {
+                val h = heading ?: return
+                while (body.isNotEmpty() && body.first().isBlank()) body.removeAt(0)
+                while (body.isNotEmpty() && body.last().isBlank()) body.removeAt(body.size - 1)
+                if (body.isNotEmpty()) sections.add(h to body)
+            }
+            text.replace(Regex("(?s)<!--.*?-->"), "").lines().forEach { raw ->
+                val line = raw.trimEnd()
+                if (line.trimStart().startsWith("## ")) {
+                    flush()
+                    heading = line.trim()
+                    body = mutableListOf()
+                } else if (heading != null) {
+                    body.add(line)
+                }
+            }
+            flush()
+            return sections.joinToString("\n\n") { (h, b) ->
+                (listOf(h, "") + b).joinToString("\n")
+            }
+        }
+        val notes = if (notesFile.isFile) notesWithoutEmptySections(notesFile.readText()) else ""
+        val hasNotes = notes.isNotBlank()
         val bodyFile = file("build/outputs/apk/debug/release-notes.md")
         if (hasNotes) {
             bodyFile.parentFile.mkdirs()
