@@ -281,9 +281,11 @@ tasks.register("addReleaseNotes") {
                 ?: emptyList()
 
         // Changes and fixes are both "Improvements" in the published release.
+        // Supported -P flag names (case-sensitive in Gradle): -Pchanges, -Pfixes
+        // Also supported: -PChanges (finds -Pchanges property), -PFixes (finds -PFixes property), -PBug Fixes (finds -PBug Fixes property)
         val sections = listOf(
             "New Features" to entries("new"),
-            "Improvements" to (entries("changes") + entries("fixes")),
+            "Improvements" to (entries("changes") + entries("Changes") + entries("fixes") + entries("Fixes") + entries("Bug Fixes")),
         )
 
         var added = 0
