@@ -1,3 +1,4 @@
 <resources>
     <string name="app_name">App Store</string>
+    <string name="offline_warning">You\'re offline. Connect to download or update apps.</string>
 </resources>

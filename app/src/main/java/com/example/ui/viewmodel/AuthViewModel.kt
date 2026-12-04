@@ -35,6 +35,21 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /** Re-reads the signed-in Google profile so the name/avatar stay current. */
+    fun refreshUserProfile() {
+        val user = auth.currentUser ?: return
+        viewModelScope.launch {
+            // Runs after the first frame: the profile/avatar are already shown from cache.
+            kotlinx.coroutines.delay(1500L)
+            try {
+                user.reload().await()
+                _currentUser.value = auth.currentUser
+            } catch (e: Exception) {
+                Log.w("AuthViewModel", "profile refresh failed", e)
+            }
+        }
+    }
+
     fun emailLogin(email: String, password: String) {
         if (email.isBlank() || password.isBlank()) {
             _authError.value = "Fill all fields"

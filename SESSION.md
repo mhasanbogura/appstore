@@ -14,6 +14,40 @@
 
 ## All Changes Made
 
+### Offline App Icons (v1.10.52)
+- `util/IconCache.kt`: every app icon is downloaded once and stored in
+  `filesDir/app_icons/<packageName>.img` (+ `.src` marker holding the source URL)
+- Icons are re-downloaded only when the Drive icon URL changes; a failed
+  download keeps the previous icon
+- `MainActivity`: new `AppIcon` composable replaces the old `AsyncImage` blocks
+  (store, manage apps, downloads, description/self-update dialogs) and renders the
+  cached file first, falling back to the Drive URL
+- Icons are force-refreshed from Drive on connectivity/app events only: app open
+  while online, a finished sync, and the connection coming back (never while a
+  sync is running). Offline always renders the cached file.
+- Refreshes run in batches of 6 parallel downloads; `IconCache.generation` bumps
+  after a round so visible rows re-read the replaced files instead of showing stale
+  bitmaps. A 403/unreachable icon leaves the previous cache in place, and if nothing
+  is cached the row shows the app's initial letter instead of an empty tile.
+- `AuthViewModel.refreshUserProfile()` reloads the Firebase/Google profile on every
+  `onResume` (app open); the avatar is re-downloaded once per open into the same
+  icon cache (`avatar_user`) and shown from that file, so it also works offline.
+
+### Offline Warning (native bottom bar, same as Meter Manager)
+- `MainActivity.kt`: `rememberIsOffline()` watches the default network via
+  `ConnectivityManager.registerDefaultNetworkCallback` and re-checks whenever the
+  banner enters composition
+- `OfflineBanner`: 18dp `WifiOff` icon pinned left + 13sp white centered text,
+  `#333333` background (`#3A3A3A` in dark/OLED), 16dp/10dp padding, 8dp elevation,
+  hidden when online
+- `onLost` re-checks connectivity once the dying network is really gone (800ms);
+  at the moment the callback fires the system still reports it as active, which
+  used to leave the bar hidden after a live disconnect
+- Shown above the bottom nav in `AppStoreApp` and pinned to the bottom of the
+  auth screens, so it is visible while signed out too
+- `strings.xml`: `offline_warning` = "You're offline. Connect to download or update apps."
+- `AndroidManifest.xml`: added `ACCESS_NETWORK_STATE`
+
 ### Update Config — root-only, Android-only (v1.10.28)
 - `Update.md` now lives ONLY in the root Drive folder (deleted the `Android\Update.md`
   copy). Android subfolder syncs find it via the parent-folder lookup

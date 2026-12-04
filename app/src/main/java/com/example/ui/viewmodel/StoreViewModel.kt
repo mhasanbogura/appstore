@@ -327,8 +327,13 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
         refreshInstalledPackages()
         if (_autoDeleteDownloads.value) cleanupOldDownloads()
         fetchTotalUsers()
-        scheduleUpdateWork(_autoUpdateCheck.value)
-        forceSync()
+        // WorkManager initialisation and the Drive sync are heavy: the cached Room
+        // catalog renders first, then this runs so the app opens quickly.
+        viewModelScope.launch {
+            delay(2000)
+            scheduleUpdateWork(_autoUpdateCheck.value)
+            forceSync()
+        }
     }
 
     fun lazyLoadDescription(app: AppItem, onResult: (String) -> Unit) {
@@ -428,19 +433,25 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
         _searchQuery.value = query
     }
 
-    // Refresh installed package list dynamically
+    // Refresh installed package list dynamically. Enumerating packages is slow with a
+    // large catalog, so it runs off the main thread and never delays the first frame.
     fun refreshInstalledPackages() {
-        val packages = mutableMapOf<String, Int>()
-        try {
-            val installedInfo = packageManager.getInstalledPackages(0)
-            for (info in installedInfo) {
-                packages[info.packageName] = androidx.core.content.pm.PackageInfoCompat.getLongVersionCode(info).toInt()
+        viewModelScope.launch {
+            val packages = withContext(Dispatchers.IO) {
+                try {
+                    packageManager.getInstalledPackages(0).associate { info ->
+                        info.packageName to androidx.core.content.pm.PackageInfoCompat.getLongVersionCode(info).toInt()
+                    }
+                } catch (e: Exception) {
+                    Log.e("StoreViewModel", "Failed to retrieve installed packages", e)
+                    null
+                }
             }
-            _installedPackages.value = packages
-            Log.d("StoreViewModel", "Discovered ${packages.size} installed packages.")
-            checkPendingInstall()
-        } catch (e: Exception) {
-            Log.e("StoreViewModel", "Failed to retrieve installed packages", e)
+            if (packages != null) {
+                _installedPackages.value = packages
+                Log.d("StoreViewModel", "Discovered ${packages.size} installed packages.")
+                checkPendingInstall()
+            }
         }
     }
 
