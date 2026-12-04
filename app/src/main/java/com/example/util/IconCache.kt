@@ -22,10 +22,6 @@ import java.util.concurrent.TimeUnit
 object IconCache {
     private const val TAG = "IconCache"
     private const val DIR = "app_icons"
-    private const val AVATAR_PREFIX = "avatar_"
-
-    /** Avatar cache keys already refreshed during this process (app open). */
-    private val refreshedAvatars = java.util.Collections.synchronizedSet(mutableSetOf<String>())
 
     private const val PREFS = "icon_cache_prefs"
     private const val KEY_LAST_FULL_REFRESH = "last_full_refresh"
@@ -100,12 +96,6 @@ object IconCache {
             if (!force && hasIcon && (iconUrl.isNullOrBlank() || marker.readSource() == iconUrl)) {
                 return@withContext target
             }
-            // Avatars are re-downloaded once per app open; the header re-enters
-            // composition while its greeting rotates, which must not re-fetch each time.
-            val isAvatar = packageName.startsWith(AVATAR_PREFIX)
-            if (force && hasIcon && isAvatar && packageName in refreshedAvatars) {
-                return@withContext target
-            }
             if (iconUrl.isNullOrBlank()) return@withContext if (hasIcon) target else null
             // Two attempts: a refresh fired on reconnect can hit a network that is
             // still settling, and retrying shortly after recovers those icons.
@@ -128,9 +118,6 @@ object IconCache {
                             marker.writeText(iconUrl)
                         } catch (_: Exception) {
                         }
-                        // Marked only on success, so a failed refresh (e.g. offline at
-                        // open) is retried instead of being skipped for the session.
-                        if (isAvatar) refreshedAvatars.add(packageName)
                         return@withContext target
                     }
                 } catch (e: Exception) {

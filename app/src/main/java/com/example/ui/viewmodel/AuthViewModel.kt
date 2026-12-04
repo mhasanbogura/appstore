@@ -5,6 +5,7 @@ import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.AppStoreApplication
+import com.example.util.IconCache
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.GoogleAuthProvider
@@ -26,6 +27,15 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
     private val _authError = MutableStateFlow<String?>(null)
     val authError: StateFlow<String?> = _authError.asStateFlow()
 
+    /**
+     * FirebaseUser is the same instance after reload(), so [currentUser] does not
+     * emit when the name/photo change. This counter lets Compose re-read them.
+     */
+    private val _profileRevision = MutableStateFlow(0)
+    val profileRevision: StateFlow<Int> = _profileRevision.asStateFlow()
+
+    private var lastProfileRefreshAt = 0L
+
     init {
         auth.addAuthStateListener { firebaseAuth ->
             _currentUser.value = firebaseAuth.currentUser
@@ -35,18 +45,42 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    /** Re-reads the signed-in Google profile so the name/avatar stay current. */
+    /**
+     * Re-reads the signed-in Google profile so a changed name/Gmail photo shows up.
+     * Called on app open and on every store refresh (pull-to-refresh / tab switch).
+     */
     fun refreshUserProfile() {
         val user = auth.currentUser ?: return
+        val now = System.currentTimeMillis()
+        // onResume and the first composition both ask for a refresh; debounce the
+        // duplicate while still letting a later pull-to-refresh run.
+        if (now - lastProfileRefreshAt < 2_000L) return
+        lastProfileRefreshAt = now
         viewModelScope.launch {
-            // Runs after the first frame: the profile/avatar are already shown from cache.
-            kotlinx.coroutines.delay(1500L)
             try {
                 user.reload().await()
                 _currentUser.value = auth.currentUser
+                _profileRevision.value = _profileRevision.value + 1
+                cacheAvatar()
             } catch (e: Exception) {
                 Log.w("AuthViewModel", "profile refresh failed", e)
             }
+        }
+    }
+
+    /** Downloads the current Gmail photo into the icon cache so it also works offline. */
+    private fun cacheAvatar() {
+        val user = auth.currentUser ?: return
+        val photoUrl = user.photoUrl?.toString() ?: return
+        if (photoUrl.isBlank()) return
+        viewModelScope.launch {
+            IconCache.prefetch(
+                getApplication(),
+                "avatar_${user.uid}",
+                photoUrl,
+                force = true
+            )
+            IconCache.notifyCacheUpdated()
         }
     }
 
@@ -114,6 +148,7 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
                 auth.signInWithCredential(credential).await()
                 _authError.value = null
                 _authState.value = AuthState.Authenticated
+                cacheAvatar()
             } catch (e: Exception) {
                 val msg = e.message ?: "Google login failed"
                 _authError.value = msg

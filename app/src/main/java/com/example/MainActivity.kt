@@ -98,6 +98,7 @@ import com.example.ui.theme.MyApplicationTheme
 import com.example.ui.viewmodel.DownloadState
 import com.example.ui.viewmodel.StoreViewModel
 import com.example.ui.viewmodel.AuthViewModel
+import com.example.util.IconCache
 import android.app.Activity
 import com.google.android.gms.auth.api.signin.GoogleSignIn
 import com.google.android.gms.auth.api.signin.GoogleSignInOptions
@@ -228,6 +229,8 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         // Refresh installed packages list when coming back to the app (e.g. after install)
         viewModel.refreshInstalledPackages()
+        // Re-read the Google profile so a changed Gmail photo shows up on open.
+        authViewModel.refreshUserProfile()
         viewModel.checkForUpdatesAndNotify()
         // Surface the self-update (force update) popup on return to the app too,
         // but only when the Auto Updates toggle is on.
@@ -249,10 +252,18 @@ fun AppStoreApp(viewModel: StoreViewModel, authViewModel: AuthViewModel, selecte
     val syncMessage by viewModel.syncMessage.collectAsState()
     val syncCount by viewModel.syncCount.collectAsState()
     val currentUser by authViewModel.currentUser.collectAsState()
-    val userName = currentUser?.let { user ->
-        user.displayName?.takeIf { it.isNotBlank() } ?: user.email?.substringBefore('@')
+    // Bumped after the profile is reloaded; re-reads name/photo from the same
+    // FirebaseUser instance (which does not emit on its own).
+    val profileRevision by authViewModel.profileRevision.collectAsState()
+    val userName = remember(currentUser, profileRevision) {
+        currentUser?.let { user ->
+            user.displayName?.takeIf { it.isNotBlank() } ?: user.email?.substringBefore('@')
+        }
     }
-    val userPhotoUrl = currentUser?.photoUrl?.toString()
+    val userPhotoUrl = remember(currentUser, profileRevision) { currentUser?.photoUrl?.toString() }
+    val userAvatarKey = remember(currentUser, profileRevision) {
+        currentUser?.uid?.let { "avatar_$it" }
+    }
 
     val useDeviceThemeState by viewModel.useDeviceTheme.collectAsState()
     val isDarkModeState by viewModel.isDarkMode.collectAsState()
@@ -261,6 +272,8 @@ fun AppStoreApp(viewModel: StoreViewModel, authViewModel: AuthViewModel, selecte
     val iconBorderColor = if (isSystemInDarkTheme()) Color(0xFFE5E4E2) else Color(0xFF333333)
 
     fun refreshWithSelfUpdateCheck() {
+        // Refresh the Gmail avatar along with the store (pull-to-refresh / tab switch).
+        authViewModel.refreshUserProfile()
         // Check for a self-update FIRST with a fresh DB read (never the possibly-stale
         // StateFlow). The forceSync inside checkSelfUpdate also refreshes every other
         // app, so the "no update" case needs no extra sync pass.
@@ -565,7 +578,8 @@ fun AppStoreApp(viewModel: StoreViewModel, authViewModel: AuthViewModel, selecte
                         onLoadDescription = { app, cb -> viewModel.lazyLoadDescription(app, cb) },
                         onTabSelected = onTabSelected,
                         userName = userName,
-                        userPhotoUrl = userPhotoUrl
+                        userPhotoUrl = userPhotoUrl,
+                        userAvatarKey = userAvatarKey
                     )
                     1 -> StoreTab(
                         allApps = windowsApps,
@@ -618,7 +632,8 @@ fun AppStoreApp(viewModel: StoreViewModel, authViewModel: AuthViewModel, selecte
                         onLoadDescription = { app, cb -> viewModel.lazyLoadDescription(app, cb) },
                         onTabSelected = onTabSelected,
                         userName = userName,
-                        userPhotoUrl = userPhotoUrl
+                        userPhotoUrl = userPhotoUrl,
+                        userAvatarKey = userAvatarKey
                     )
                      2 -> {
                          val onUpdateClick: (AppItem) -> Unit = { app ->
@@ -879,11 +894,19 @@ fun StoreTab(
     onLoadDescription: ((AppItem, (String) -> Unit) -> Unit)? = null,
     onTabSelected: (Int) -> Unit = {},
     userName: String? = null,
-    userPhotoUrl: String? = null
+    userPhotoUrl: String? = null,
+    userAvatarKey: String? = null
 ) {
     var showSearch by remember { mutableStateOf(false) }
     val header = rememberRotatingHeader(userName)
     val iconBorderColor = if (isSystemInDarkTheme()) Color(0xFFE5E4E2) else Color(0xFF333333)
+    val context = LocalContext.current
+    // Bumped when the avatar file is re-downloaded after a profile reload.
+    val iconGeneration by IconCache.generation.collectAsState()
+    val avatarModel = remember(userAvatarKey, userPhotoUrl, iconGeneration) {
+        if (userAvatarKey.isNullOrBlank()) userPhotoUrl
+        else IconCache.model(context, userAvatarKey, userPhotoUrl)
+    }
 
     RefreshPillBox(
         isRefreshing = isSyncing,
@@ -914,10 +937,11 @@ fun StoreTab(
                                     .background(MaterialTheme.colorScheme.primary),
                                 contentAlignment = Alignment.Center
                             ) {
-                                if (!userPhotoUrl.isNullOrBlank()) {
+                                if (avatarModel != null) {
                                     AsyncImage(
-                                        model = ImageRequest.Builder(LocalContext.current)
-                                            .data(userPhotoUrl)
+                                        model = ImageRequest.Builder(context)
+                                            .data(avatarModel)
+                                            .memoryCacheKey("${userAvatarKey}_$iconGeneration")
                                             .crossfade(true)
                                             .build(),
                                         contentDescription = "Profile photo",
@@ -2895,6 +2919,8 @@ fun SettingsTab(
     val useDeviceTheme by viewModel.useDeviceTheme.collectAsState()
     val totalUsers by viewModel.totalUsers.collectAsState()
     val downloadStates by viewModel.downloadStates.collectAsState()
+    val profileRevision by authViewModel.profileRevision.collectAsState()
+    val iconGeneration by IconCache.generation.collectAsState()
     val iconBorderColor = if (isSystemInDarkTheme()) Color(0xFFE5E4E2) else Color(0xFF333333)
 
     val notifPermissionLauncher = rememberLauncherForActivityResult(
@@ -2951,7 +2977,12 @@ fun SettingsTab(
                 ) {
                     // Same rounded-square avatar style as the Home header
                     val initial = (currentUser?.displayName ?: currentUser?.email ?: "U").take(1).uppercase()
-                    val avatarPhoto = currentUser?.photoUrl?.toString()
+                    val avatarPhoto = remember(currentUser, profileRevision) { currentUser?.photoUrl?.toString() }
+                    val avatarKey = currentUser?.uid?.let { "avatar_$it" }
+                    val avatarModel = remember(avatarKey, avatarPhoto, iconGeneration) {
+                        if (avatarKey == null) avatarPhoto
+                        else IconCache.model(context, avatarKey, avatarPhoto)
+                    }
                     Box(
                         modifier = Modifier
                             .size(56.dp)
@@ -2959,9 +2990,13 @@ fun SettingsTab(
                             .background(MaterialTheme.colorScheme.primary),
                         contentAlignment = Alignment.Center
                     ) {
-                        if (!avatarPhoto.isNullOrBlank()) {
+                        if (avatarModel != null) {
                             AsyncImage(
-                                model = ImageRequest.Builder(LocalContext.current).data(avatarPhoto).crossfade(true).build(),
+                                model = ImageRequest.Builder(context)
+                                    .data(avatarModel)
+                                    .memoryCacheKey("${avatarKey}_$iconGeneration")
+                                    .crossfade(true)
+                                    .build(),
                                 contentDescription = "Profile photo",
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier.fillMaxSize()

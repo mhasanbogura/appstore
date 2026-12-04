@@ -14,6 +14,21 @@
 
 ## All Changes Made
 
+### Gmail Avatar Refresh
+- `AuthViewModel.refreshUserProfile()` was defined but never called, so a changed
+  Gmail profile photo stayed stale forever. It now runs on app open (`onResume`)
+  and on every store refresh (pull-to-refresh / tab switch), with a 2s debounce
+  so the two startup calls don't stack
+- `AuthViewModel.profileRevision` is bumped after `reload()`. `FirebaseUser` is the
+  same instance after reload, so the existing `currentUser` StateFlow never
+  emitted and Compose kept the old `photoUrl`
+- The photo is re-downloaded into `filesDir/app_icons/avatar_<uid>.img` via
+  `IconCache.prefetch(force = true)` after each reload and shown from that file
+  (offline-safe). `IconCache.generation` + a per-generation memory cache key make
+  Coil re-read the replaced file instead of serving the old bitmap
+- Header and Settings avatars both use the cached file; the fallback letter still
+  shows when no photo is available
+
 ### Offline App Icons (v1.10.52)
 - `util/IconCache.kt`: every app icon is downloaded once and stored in
   `filesDir/app_icons/<packageName>.img` (+ `.src` marker holding the source URL)
