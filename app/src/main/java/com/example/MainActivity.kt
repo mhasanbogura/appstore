@@ -3,9 +3,14 @@ package com.example
 import android.app.Application
 import android.content.Context
 import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import android.widget.Toast
 import kotlinx.coroutines.delay
@@ -76,6 +81,7 @@ import androidx.compose.ui.window.DialogWindowProvider
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -170,33 +176,42 @@ class MainActivity : ComponentActivity() {
         }
 
         if (currentUser == null) {
-            when (authScreen) {
-                "welcome" -> com.example.ui.auth.AuthWelcomeScreen(
-                    onLoginClick = { authScreen = "login" },
-                    onGoogleLoginClick = { idToken -> authViewModel.googleLogin(idToken) },
-                    onRegisterClick = { authScreen = "register" },
-                    onBack = { finish() }
-                )
-                "login" -> com.example.ui.auth.AuthLoginScreen(
-                    onLoginSuccess = { email, pass -> authViewModel.emailLogin(email, pass) },
-                    onGoogleLoginClick = { idToken -> authViewModel.googleLogin(idToken) },
-                    onForgotPassword = { authScreen = "forgot" },
-                    onRegisterClick = { authScreen = "register" },
-                    onBack = { authScreen = "welcome" },
-                    authError = authError
-                )
-                "register" -> com.example.ui.auth.AuthRegisterScreen(
-                    onRegisterSuccess = { name, email, pass -> authViewModel.emailRegister(name, email, pass) },
-                    onGoogleLoginClick = { idToken -> authViewModel.googleLogin(idToken) },
-                    onLoginClick = { authScreen = "login" },
-                    onBack = { authScreen = "welcome" },
-                    authError = authError
-                )
-                "forgot" -> com.example.ui.auth.AuthForgotPasswordScreen(
-                    onSendReset = { email -> authViewModel.sendResetEmail(email) },
-                    onBackToLogin = { authScreen = "login" },
-                    onBack = { authScreen = "login" },
-                    authError = authError
+            // The offline bar is pinned to the bottom of the auth screens too, so it
+            // is visible before sign-in as well.
+            Box(modifier = Modifier.fillMaxSize()) {
+                when (authScreen) {
+                    "welcome" -> com.example.ui.auth.AuthWelcomeScreen(
+                        onLoginClick = { authScreen = "login" },
+                        onGoogleLoginClick = { idToken -> authViewModel.googleLogin(idToken) },
+                        onRegisterClick = { authScreen = "register" },
+                        onBack = { finish() }
+                    )
+                    "login" -> com.example.ui.auth.AuthLoginScreen(
+                        onLoginSuccess = { email, pass -> authViewModel.emailLogin(email, pass) },
+                        onGoogleLoginClick = { idToken -> authViewModel.googleLogin(idToken) },
+                        onForgotPassword = { authScreen = "forgot" },
+                        onRegisterClick = { authScreen = "register" },
+                        onBack = { authScreen = "welcome" },
+                        authError = authError
+                    )
+                    "register" -> com.example.ui.auth.AuthRegisterScreen(
+                        onRegisterSuccess = { name, email, pass -> authViewModel.emailRegister(name, email, pass) },
+                        onGoogleLoginClick = { idToken -> authViewModel.googleLogin(idToken) },
+                        onLoginClick = { authScreen = "login" },
+                        onBack = { authScreen = "welcome" },
+                        authError = authError
+                    )
+                    "forgot" -> com.example.ui.auth.AuthForgotPasswordScreen(
+                        onSendReset = { email -> authViewModel.sendResetEmail(email) },
+                        onBackToLogin = { authScreen = "login" },
+                        onBack = { authScreen = "login" },
+                        authError = authError
+                    )
+                }
+                OfflineBanner(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .windowInsetsPadding(WindowInsets.navigationBars)
                 )
             }
         } else {
@@ -235,6 +250,97 @@ class MainActivity : ComponentActivity() {
         // Surface the self-update (force update) popup on return to the app too,
         // but only when the Auto Updates toggle is on.
         if (viewModel.autoDownloadUpdates.value) viewModel.checkSelfUpdate { }
+    }
+}
+
+/* ------------------------------------------------------------------ */
+/* Offline warning                                                     */
+/* ------------------------------------------------------------------ */
+
+/** True when the default network currently provides internet access. */
+private fun Context.hasInternet(): Boolean {
+    val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return true
+    val network = cm.activeNetwork ?: return false
+    val caps = cm.getNetworkCapabilities(network) ?: return false
+    return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+}
+
+@Composable
+fun rememberIsOffline(): Boolean {
+    val context = LocalContext.current
+    var isOffline by remember { mutableStateOf(!context.hasInternet()) }
+
+    DisposableEffect(Unit) {
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                isOffline = !context.hasInternet()
+            }
+
+            override fun onLost(network: Network) {
+                // While onLost fires the system still reports the dying network as
+                // active, which used to leave the bar hidden after a live disconnect.
+                Handler(Looper.getMainLooper()).postDelayed({
+                    isOffline = !context.hasInternet()
+                }, 800L)
+            }
+
+            override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
+                isOffline = if (!caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) {
+                    true
+                } else {
+                    !context.hasInternet()
+                }
+            }
+        }
+        try {
+            cm?.registerDefaultNetworkCallback(callback)
+        } catch (_: Exception) { }
+        // Re-check whenever the app (re-)enters composition, e.g. returning from background.
+        isOffline = !context.hasInternet()
+        onDispose {
+            try { cm?.unregisterNetworkCallback(callback) } catch (_: Exception) { }
+        }
+    }
+
+    // While offline, re-check every couple of seconds as well: some devices report the
+    // restored default network late, and the callbacks alone left the bar up for a while.
+    LaunchedEffect(isOffline) {
+        while (isOffline) {
+            delay(2000L)
+            isOffline = !context.hasInternet()
+        }
+    }
+    return isOffline
+}
+
+@Composable
+fun OfflineBanner(modifier: Modifier = Modifier) {
+    if (!rememberIsOffline()) return
+    // Neutral gray bar so the warning reads the same in light and OLED themes.
+    val barColor = Color(0xFF6E6E6E)
+    Surface(color = barColor, shadowElevation = 8.dp, modifier = modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                Icons.Filled.WifiOff,
+                contentDescription = null,
+                tint = Color.White,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = stringResource(R.string.offline_warning),
+                color = Color.White,
+                fontSize = 13.sp,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.weight(1f)
+            )
+            // Mirrors the icon width so the label stays visually centered.
+            Spacer(modifier = Modifier.width(26.dp))
+        }
     }
 }
 
@@ -476,41 +582,45 @@ fun AppStoreApp(viewModel: StoreViewModel, authViewModel: AuthViewModel, selecte
         bottomBar = {
             val navSelectedColor = MaterialTheme.colorScheme.primary
             val navUnselectedColor = MaterialTheme.colorScheme.onSurfaceVariant
-            Row(
-                modifier = Modifier
-                    .windowInsetsPadding(WindowInsets.navigationBars)
-                    .padding(bottom = 8.dp)
-                    .fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.background)
-                    .padding(top = 6.dp),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                NavBarItem(
-                    icon = Icons.Filled.Home,
-                    label = "Home",
-                    selected = selectedTab == 0 || selectedTab == 1,
-                    onClick = { onTabSelected(0) }
-                )
-                NavBarItem(
-                    icon = Icons.Default.SystemUpdateAlt,
-                    label = "Manage Apps",
-                    selected = selectedTab == 2,
-                    onClick = { onTabSelected(2) },
-                    badgeCount = appsWithUpdates.size
-                )
-                NavBarItem(
-                    icon = Icons.Default.Download,
-                    label = "Downloads",
-                    selected = selectedTab == 3,
-                    onClick = { onTabSelected(3) }
-                )
-                NavBarItem(
-                    icon = Icons.Default.Settings,
-                    label = "Settings",
-                    selected = selectedTab == 4,
-                    onClick = { onTabSelected(4) }
-                )
+            Column {
+                // Offline bar sits directly above the bottom navigation.
+                OfflineBanner()
+                Row(
+                    modifier = Modifier
+                        .windowInsetsPadding(WindowInsets.navigationBars)
+                        .padding(bottom = 8.dp)
+                        .fillMaxWidth()
+                        .background(MaterialTheme.colorScheme.background)
+                        .padding(top = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    NavBarItem(
+                        icon = Icons.Filled.Home,
+                        label = "Home",
+                        selected = selectedTab == 0 || selectedTab == 1,
+                        onClick = { onTabSelected(0) }
+                    )
+                    NavBarItem(
+                        icon = Icons.Default.SystemUpdateAlt,
+                        label = "Manage Apps",
+                        selected = selectedTab == 2,
+                        onClick = { onTabSelected(2) },
+                        badgeCount = appsWithUpdates.size
+                    )
+                    NavBarItem(
+                        icon = Icons.Default.Download,
+                        label = "Downloads",
+                        selected = selectedTab == 3,
+                        onClick = { onTabSelected(3) }
+                    )
+                    NavBarItem(
+                        icon = Icons.Default.Settings,
+                        label = "Settings",
+                        selected = selectedTab == 4,
+                        onClick = { onTabSelected(4) }
+                    )
+                }
             }
         },
         contentWindowInsets = WindowInsets.safeDrawing
