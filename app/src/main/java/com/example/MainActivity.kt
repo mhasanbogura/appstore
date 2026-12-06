@@ -3043,9 +3043,9 @@ fun SettingsTab(
         }
     }
 
-    // Update check always runs: force-enable and ask notification permission once
+    // Ask for notification permission once, only while Auto Updates is on
     LaunchedEffect(Unit) {
-        viewModel.setAutoUpdateCheck(true)
+        if (!viewModel.autoDownloadUpdates.value) return@LaunchedEffect
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             val storePrefs = context.getSharedPreferences("drive_store_prefs", android.content.Context.MODE_PRIVATE)
             val granted = androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) == android.content.pm.PackageManager.PERMISSION_GRANTED
@@ -3194,60 +3194,30 @@ fun SettingsTab(
 
                     // Auto Updates Toggle
                     val autoDownloadUpdates by viewModel.autoDownloadUpdates.collectAsState()
-                    var checkIntervalMin by remember { mutableStateOf(viewModel.getCheckIntervalMinutes()) }
-                    val showIntervalPicker = remember { mutableStateOf(false) }
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                            Icon(Icons.Default.Download, contentDescription = "Auto Updates", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Icon(Icons.Default.Refresh, contentDescription = "Auto Updates", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                             Spacer(modifier = Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text("Auto Updates", fontSize = 14.sp, fontWeight = FontWeight.Medium)
                                 Text(
-                                    "Automatically download updates in the background and notify you when they are ready to install.",
+                                    "Downloads updates and enables update notifications.",
                                     fontSize = 11.sp,
                                     lineHeight = 15.sp,
                                     textAlign = TextAlign.Justify,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
                                 )
-                                val retryAnnotated = buildAnnotatedString {
-                                    append("Retry every ")
-                                    pushStringAnnotation("interval", "pick")
-                                    withStyle(SpanStyle(color = MaterialTheme.colorScheme.primary)) {
-                                        append(com.example.util.AutoDownloadHelper.formatInterval(checkIntervalMin))
-                                    }
-                                    pop()
-                                    append(" if the download fails.")
-                                }
-                                ClickableText(
-                                    text = retryAnnotated,
-                                    style = TextStyle(
-                                        fontSize = 11.sp,
-                                        lineHeight = 15.sp,
-                                        textAlign = TextAlign.Justify,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
-                                    ),
-                                    onClick = { offset ->
-                                        retryAnnotated.getStringAnnotations("interval", offset, offset)
-                                            .firstOrNull()?.let { showIntervalPicker.value = true }
-                                    }
-                                )
                             }
                         }
                         MeterToggle(checked = autoDownloadUpdates, onCheckedChange = { enabled ->
                             viewModel.setAutoDownloadUpdates(enabled)
-                            // Auto-download only helps if we can tell the user it is ready
+                            // Updates are only useful if we can tell the user they are ready
                             if (enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
                                 androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
                             ) {
                                 notifPermissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
                             }
                         })
-                    }
-                    if (showIntervalPicker.value) {
-                        LaunchedEffect(showIntervalPicker.value) {
-                            val options = listOf(5, 10, 15, 30, 60, 120, 180, 240, 360, 480, 720, 1440)
-                            android.app.AlertDialog.Builder(context).setTitle("Check interval").setItems(options.map { com.example.util.AutoDownloadHelper.formatInterval(it) }.toTypedArray()) { _, which -> val m = options[which]; showIntervalPicker.value = false; checkIntervalMin = m; viewModel.setCheckIntervalMinutes(m) }.setOnDismissListener { showIntervalPicker.value = false }.show()
-                        }
                     }
                 }
             }

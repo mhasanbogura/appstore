@@ -144,8 +144,30 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setAutoDownloadUpdates(enabled: Boolean) {
-        prefs.edit().putBoolean("auto_download_updates", enabled).apply()
+        prefs.edit()
+            .putBoolean("auto_download_updates", enabled)
+            .putBoolean("auto_update_check", enabled)
+            .apply()
         _autoDownloadUpdates.value = enabled
+        _autoUpdateCheck.value = enabled
+        // On: keep checking and notify about the updates that are pending.
+        // Off: stop the checks and drop the update notifications for this app.
+        if (enabled) {
+            clearNotifiedMarkers()
+        } else {
+            com.example.util.NotificationHelper.cancelUpdateNotifications(getApplication())
+        }
+        scheduleUpdateWork(enabled)
+    }
+
+    /** Forgets "already notified" markers so enabling Auto Updates notifies again. */
+    private fun clearNotifiedMarkers() {
+        notifiedUpdates.clear()
+        val editor = prefs.edit().remove("notified_mod_times")
+        prefs.all.keys
+            .filter { it.startsWith("notified_ver_") || it.startsWith("ready_notified_ver_") }
+            .forEach { editor.remove(it) }
+        editor.apply()
     }
 
     fun getNotifHour(): Int = prefs.getInt("notif_hour", 8)
@@ -311,9 +333,6 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
     val totalUsers = _totalUsers.asStateFlow()
 
     init {
-        // Background update check always runs (no toggle in settings)
-        prefs.edit().putBoolean("auto_update_check", true).apply()
-        _autoUpdateCheck.value = true
         // Auto-update (download + install) is on by default. Older versions stored
         // the old opt-in default of false, so migrate those installs once.
         if (prefs.getInt("auto_download_defaults_version", 0) < 1) {
@@ -323,6 +342,9 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
                 .apply()
         }
         _autoDownloadUpdates.value = prefs.getBoolean("auto_download_updates", true)
+        // Auto Updates drives both the background checks and the notifications
+        _autoUpdateCheck.value = _autoDownloadUpdates.value
+        prefs.edit().putBoolean("auto_update_check", _autoDownloadUpdates.value).apply()
         NotificationHelper.init(application)
         refreshInstalledPackages()
         if (_autoDeleteDownloads.value) cleanupOldDownloads()
@@ -331,7 +353,7 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
         // catalog renders first, then this runs so the app opens quickly.
         viewModelScope.launch {
             delay(2000)
-            scheduleUpdateWork(_autoUpdateCheck.value)
+            scheduleUpdateWork(_autoDownloadUpdates.value)
             forceSync()
         }
     }

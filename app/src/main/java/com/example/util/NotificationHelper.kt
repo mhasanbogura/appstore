@@ -14,6 +14,7 @@ object NotificationHelper {
     private const val CHANNEL_UPDATES_ID = "app_store_updates"
     private const val CHANNEL_DOWNLOADS_ID = "app_store_downloads"
     private const val PREFS = "drive_store_prefs"
+    private const val KEY_UPDATE_IDS = "update_notification_ids"
 
     fun init(context: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -73,8 +74,46 @@ object NotificationHelper {
     fun cancelUpdateNotifications(context: Context, packageName: String) {
         try {
             val manager = NotificationManagerCompat.from(context)
-            manager.cancel(updateNotifId(packageName))
-            manager.cancel(readyNotifId(packageName))
+            val updateId = updateNotifId(packageName)
+            val readyId = readyNotifId(packageName)
+            manager.cancel(updateId)
+            manager.cancel(readyId)
+            forgetUpdateNotification(context, updateId)
+            forgetUpdateNotification(context, readyId)
+        } catch (_: Exception) { }
+    }
+
+    /** Removes every "Update Available" / "Update downloaded" notification. */
+    fun cancelUpdateNotifications(context: Context) {
+        try {
+            val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val manager = NotificationManagerCompat.from(context)
+            prefs.getStringSet(KEY_UPDATE_IDS, emptySet())?.forEach { id ->
+                id.toIntOrNull()?.let { manager.cancel(it) }
+            }
+            prefs.edit().remove(KEY_UPDATE_IDS).apply()
+        } catch (_: Exception) { }
+    }
+
+    // Auto Updates off must also clear what is already on screen, so the posted
+    // notification ids are tracked (per-package ids are not reversible).
+    private fun rememberUpdateNotification(context: Context, notifId: Int) {
+        try {
+            val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val ids = prefs.getStringSet(KEY_UPDATE_IDS, emptySet())?.toMutableSet() ?: mutableSetOf()
+            if (ids.add(notifId.toString())) {
+                prefs.edit().putStringSet(KEY_UPDATE_IDS, ids).apply()
+            }
+        } catch (_: Exception) { }
+    }
+
+    private fun forgetUpdateNotification(context: Context, notifId: Int) {
+        try {
+            val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val ids = prefs.getStringSet(KEY_UPDATE_IDS, emptySet())?.toMutableSet() ?: return
+            if (ids.remove(notifId.toString())) {
+                prefs.edit().putStringSet(KEY_UPDATE_IDS, ids).apply()
+            }
         } catch (_: Exception) { }
     }
 
@@ -164,6 +203,7 @@ object NotificationHelper {
         try {
             val manager = NotificationManagerCompat.from(context)
             manager.notify(notifId, builder.build())
+            rememberUpdateNotification(context, notifId)
         } catch (e: SecurityException) {
             e.printStackTrace()
         }
@@ -224,6 +264,7 @@ object NotificationHelper {
         try {
             val manager = NotificationManagerCompat.from(context)
             manager.notify(notifId, builder.build())
+            rememberUpdateNotification(context, notifId)
         } catch (e: SecurityException) {
             e.printStackTrace()
         }

@@ -212,7 +212,8 @@ class UpdateCheckWorker(
         if (attempts >= MAX_RETRY_ATTEMPTS) return
         prefs.edit().putInt("update_retry_attempts", attempts + 1).apply()
 
-        val minutes = AutoDownloadHelper.checkIntervalMinutes(prefs).coerceAtLeast(5).toLong()
+        // Background retry cadence is fixed at 15 minutes.
+        val minutes = RETRY_INTERVAL_MINUTES.toLong()
         val retry = androidx.work.OneTimeWorkRequestBuilder<UpdateCheckWorker>()
             .setInitialDelay(minutes, java.util.concurrent.TimeUnit.MINUTES)
             .setConstraints(
@@ -290,5 +291,6 @@ class UpdateCheckWorker(
         private const val DEFAULT_API_KEY = "AIzaSyA4ymjFIbuGVhFsKjxVV46RT-qWqNHNiY4"
         private const val SYNC_TIMEOUT_MS = 30_000L
         private const val MAX_RETRY_ATTEMPTS = 6
+        private const val RETRY_INTERVAL_MINUTES = 15
     }
 }
