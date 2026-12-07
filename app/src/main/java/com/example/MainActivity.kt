@@ -114,11 +114,17 @@ class MainActivity : ComponentActivity() {
     private val viewModel: StoreViewModel by viewModels()
     private val authViewModel: AuthViewModel by viewModels()
     private var pendingTab by mutableStateOf(0)
+    // Set when "Update" is pressed on an update notification: the Manage Apps
+    // page starts that app's download/install as soon as the catalog is loaded.
+    private var pendingUpdatePackage by mutableStateOf<String?>(null)
+    private var pendingUpdateApkPath by mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         pendingTab = intent?.getIntExtra("open_tab", 0) ?: 0
+        pendingUpdatePackage = intent?.getStringExtra("update_package")
+        pendingUpdateApkPath = intent?.getStringExtra("update_apk_path")
 
         setContent {
     val isDarkMode by viewModel.isDarkMode.collectAsState()
@@ -228,7 +234,13 @@ class MainActivity : ComponentActivity() {
                     onTabSelected = { pendingTab = it },
                     darkMode = effectiveDarkMode,
                     showSelfUpdateDialog = showSelfUpdateDialog,
-                    onShowSelfUpdateDialogChange = { showSelfUpdateDialog = it }
+                    onShowSelfUpdateDialogChange = { showSelfUpdateDialog = it },
+                    openUpdatePackage = pendingUpdatePackage,
+                    openUpdateApkPath = pendingUpdateApkPath,
+                    onOpenUpdateHandled = {
+                        pendingUpdatePackage = null
+                        pendingUpdateApkPath = null
+                    }
                 )
             }
         }
@@ -238,6 +250,8 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         pendingTab = intent.getIntExtra("open_tab", 0)
+        pendingUpdatePackage = intent.getStringExtra("update_package")
+        pendingUpdateApkPath = intent.getStringExtra("update_apk_path")
     }
 
     override fun onResume() {
@@ -346,7 +360,7 @@ fun OfflineBanner(modifier: Modifier = Modifier) {
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
-fun AppStoreApp(viewModel: StoreViewModel, authViewModel: AuthViewModel, selectedTab: Int = 0, onTabSelected: (Int) -> Unit = {}, darkMode: Boolean = true, showSelfUpdateDialog: Boolean = false, onShowSelfUpdateDialogChange: (Boolean) -> Unit = {}) {
+fun AppStoreApp(viewModel: StoreViewModel, authViewModel: AuthViewModel, selectedTab: Int = 0, onTabSelected: (Int) -> Unit = {}, darkMode: Boolean = true, showSelfUpdateDialog: Boolean = false, onShowSelfUpdateDialogChange: (Boolean) -> Unit = {}, openUpdatePackage: String? = null, openUpdateApkPath: String? = null, onOpenUpdateHandled: () -> Unit = {}) {
     val context = LocalContext.current
     val allApps by viewModel.allApps.collectAsState()
     val favoriteApps by viewModel.favoriteApps.collectAsState()
@@ -439,6 +453,29 @@ fun AppStoreApp(viewModel: StoreViewModel, authViewModel: AuthViewModel, selecte
     val installedStoreApps = remember(allApps, installedPackages) {
         visibleApps.filter { app ->
             installedPackages.containsKey(app.packageName)
+        }
+    }
+
+    // "Update" on an update notification opened this app on the Manage Apps tab
+    // with the target package: start its download/install once the catalog is
+    // loaded (an already downloaded APK is installed straight away).
+    LaunchedEffect(openUpdatePackage, allApps, installedPackages, downloadStates) {
+        val pkg = openUpdatePackage ?: return@LaunchedEffect
+        if (allApps.isEmpty()) return@LaunchedEffect
+        onOpenUpdateHandled()
+        if (pkg == context.packageName) {
+            if (downloadStates[pkg] !is DownloadState.Progress) viewModel.startSelfUpdate()
+            return@LaunchedEffect
+        }
+        val app = allApps.firstOrNull { it.packageName == pkg }
+        if (app != null) {
+            val state = downloadStates[pkg]
+            if (state !is DownloadState.Progress && state !is DownloadState.Completed) {
+                viewModel.startDownload(app)
+            }
+        } else if (!openUpdateApkPath.isNullOrBlank()) {
+            // Catalog entry gone but the APK is already on disk: install it.
+            com.example.util.InstallReceiver.installFromFile(context, java.io.File(openUpdateApkPath), pkg)
         }
     }
 

@@ -144,6 +144,24 @@ object NotificationHelper {
         )
     }
 
+    /**
+     * Opens the app on the Manage Apps tab and asks it to start the update for
+     * [packageName] (download + install). Used by the "Update" notification action.
+     */
+    fun openManageAppsForUpdate(context: Context, packageName: String, apkPath: String? = null) {
+        try {
+            val intent = Intent(context, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                putExtra("open_tab", 2)
+                putExtra("update_package", packageName)
+                if (!apkPath.isNullOrBlank()) putExtra("update_apk_path", apkPath)
+            }
+            context.startActivity(intent)
+        } catch (e: Exception) {
+            android.util.Log.e("NotificationHelper", "Could not open Manage Apps for $packageName", e)
+        }
+    }
+
     // ------------------------------------------------------------ available
 
     fun showUpdateNotification(

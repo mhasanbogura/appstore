@@ -4,14 +4,13 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.util.Log
-import com.example.MainActivity
-import java.io.File
 
 /**
  * Handles the action buttons on update notifications.
  *
- *  - Update: installs the already downloaded APK when it is still there,
- *            otherwise opens the app on the updates tab.
+ *  - Update: opens the app on the Manage Apps tab and starts the update for
+ *            that app (download, then install). An already downloaded APK is
+ *            installed from the page without downloading again.
  *  - Ignore: marks the app as ignored for that exact version, so no further
  *            notification (or download) is produced for it. A newer version
  *            shows up again.
@@ -31,28 +30,11 @@ class NotificationActionReceiver : BroadcastReceiver() {
             ACTION_UPDATE -> {
                 // The user acted on it, so drop the notification either way.
                 NotificationHelper.cancelUpdateNotifications(context, packageName)
+                // Open Manage Apps and let the app start the update itself, so the
+                // download progress and the install prompt happen on that page.
                 val apkPath = intent.getStringExtra(EXTRA_APK_PATH)
-                val installed = if (!apkPath.isNullOrBlank()) {
-                    try {
-                        val file = File(apkPath)
-                        if (AutoDownloadHelper.isValidApk(context, file)) {
-                            InstallReceiver.installFromFile(context, file, packageName)
-                            true
-                        } else false
-                    } catch (_: Exception) {
-                        false
-                    }
-                } else false
-                if (!installed) {
-                    try {
-                        context.startActivity(Intent(context, MainActivity::class.java).apply {
-                            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
-                            putExtra("open_tab", 2)
-                        })
-                    } catch (e: Exception) {
-                        Log.e("NotificationAction", "Could not open app for $packageName", e)
-                    }
-                }
+                NotificationHelper.openManageAppsForUpdate(context, packageName, apkPath)
+                Log.i("NotificationAction", "Opening Manage Apps to update $packageName")
             }
         }
     }
