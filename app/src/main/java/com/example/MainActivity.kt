@@ -388,6 +388,8 @@ fun PictureIconButton(
     enabled: Boolean = true,
     buttonSize: Dp = 44.dp,
     cornerRadius: Dp = 14.dp,
+    circular: Boolean = false,
+    spinning: Boolean = false,
     content: @Composable (tint: Color) -> Unit
 ) {
     val darkTheme = MaterialTheme.colorScheme.background.luminance() < 0.5f
@@ -404,19 +406,32 @@ fun PictureIconButton(
         animationSpec = tween(140),
         label = "pictureIconButtonBackground"
     )
+    val headerTint = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f)
     val tint = when {
         darkTheme && pressed -> PictureButtonDarkPressedTint
-        darkTheme -> MaterialTheme.colorScheme.primary
+        darkTheme -> headerTint
         pressed -> PictureButtonLightPressedTint
-        else -> MaterialTheme.colorScheme.primary
+        else -> headerTint
     }
+    val animatedCorner by animateDpAsState(
+        targetValue = if (circular) buttonSize / 2 else cornerRadius,
+        animationSpec = tween(220),
+        label = "pictureIconButtonCorner"
+    )
+    val spin = rememberInfiniteTransition(label = "pictureIconSpin")
+    val spinAngle by spin.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(tween(900, easing = LinearEasing)),
+        label = "pictureIconSpinAngle"
+    )
 
     Box(
         modifier = modifier
             .size(buttonSize)
-            .clip(RoundedCornerShape(cornerRadius))
+            .clip(RoundedCornerShape(animatedCorner))
             .background(containerColor)
-            .alpha(if (enabled) 1f else 0.5f)
+            .alpha(if (enabled || spinning) 1f else 0.5f)
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
@@ -425,7 +440,9 @@ fun PictureIconButton(
             ),
         contentAlignment = Alignment.Center
     ) {
-        content(tint)
+        Box(modifier = if (spinning) Modifier.rotate(spinAngle) else Modifier) {
+            content(tint)
+        }
     }
 }
 
@@ -1240,7 +1257,12 @@ fun StoreTab(
                     }
                 }
                 Spacer(modifier = Modifier.width(6.dp))
-                PictureIconButton(onClick = onSyncClick, enabled = !isSyncing) { tint ->
+                PictureIconButton(
+                    onClick = onSyncClick,
+                    enabled = !isSyncing,
+                    circular = isSyncing,
+                    spinning = isSyncing
+                ) { tint ->
                     Icon(
                         if (isSyncing) Icons.Default.Sync else Icons.Default.Refresh,
                         contentDescription = "Refresh",
@@ -1737,7 +1759,7 @@ fun UpdatesTab(
                     text = "Check for updates", 
                     fontSize = 12.sp, 
                     fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.primary,
+                    color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f),
                     maxLines = 1,
                     softWrap = false
                 )
@@ -1795,14 +1817,19 @@ fun UpdatesTab(
                         )
                         if (appsWithUpdates.size > 1) {
                             val isAnyUpdating = appsWithUpdates.any { downloadStates[it.packageName] !is DownloadState.Idle && downloadStates[it.packageName] != null }
-                            TextButton(onClick = if (isAnyUpdating) onCancelAll else onUpdateAll) {
+                            val headerActionColor = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f)
+                            TextButton(
+                                onClick = if (isAnyUpdating) onCancelAll else onUpdateAll,
+                                colors = ButtonDefaults.textButtonColors(contentColor = headerActionColor)
+                            ) {
                                 Icon(
                                     if (isAnyUpdating) Icons.Default.Close else Icons.Default.CloudDownload,
                                     contentDescription = null,
-                                    modifier = Modifier.size(16.dp)
+                                    modifier = Modifier.size(16.dp),
+                                    tint = headerActionColor
                                 )
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text(if (isAnyUpdating) "Cancel all" else "Update all", fontSize = 12.sp)
+                                Text(if (isAnyUpdating) "Cancel all" else "Update all", fontSize = 12.sp, color = headerActionColor)
                             }
                         }
                     }
@@ -2207,12 +2234,16 @@ fun DownloadsTab(
                     )
                 }
                 if (downloadedFiles.isNotEmpty()) {
-                    TextButton(onClick = {
-                        viewModel.deleteAllDownloads(onDone = { refreshTrigger++ })
-                    }) {
-                        Icon(Icons.Default.Delete, contentDescription = "Delete all", modifier = Modifier.size(18.dp))
+                    val headerActionColor = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f)
+                    TextButton(
+                        onClick = {
+                            viewModel.deleteAllDownloads(onDone = { refreshTrigger++ })
+                        },
+                        colors = ButtonDefaults.textButtonColors(contentColor = headerActionColor)
+                    ) {
+                        Icon(Icons.Default.Delete, contentDescription = "Delete all", modifier = Modifier.size(18.dp), tint = headerActionColor)
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("Delete all", fontSize = 13.sp)
+                        Text("Delete all", fontSize = 13.sp, color = headerActionColor)
                     }
                 }
             }
