@@ -54,6 +54,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.runtime.getValue
@@ -74,6 +75,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -89,6 +91,8 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.text.ClickableText
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.ui.platform.LocalUriHandler
@@ -102,6 +106,12 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.example.data.local.AppItem
 import com.example.ui.theme.MyApplicationTheme
+import com.example.ui.theme.PictureButtonDark
+import com.example.ui.theme.PictureButtonDarkPressed
+import com.example.ui.theme.PictureButtonDarkPressedTint
+import com.example.ui.theme.PictureButtonLight
+import com.example.ui.theme.PictureButtonLightPressed
+import com.example.ui.theme.PictureButtonLightPressedTint
 import com.example.ui.viewmodel.DownloadState
 import com.example.ui.viewmodel.StoreViewModel
 import com.example.ui.viewmodel.AuthViewModel
@@ -362,6 +372,60 @@ fun OfflineBanner(modifier: Modifier = Modifier) {
             // Mirrors the icon width so the label stays visually centered.
             Spacer(modifier = Modifier.width(26.dp))
         }
+    }
+}
+
+/**
+ * Rounded-square icon button matching the "picture" style: a soft dark-gray
+ * surface on OLED and a soft light-gray surface in the light theme. While
+ * pressed, the two swap (light gray in OLED, dark gray in light) so the tap
+ * reads instantly, without a ripple.
+ */
+@Composable
+fun PictureIconButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    buttonSize: Dp = 44.dp,
+    cornerRadius: Dp = 14.dp,
+    content: @Composable (tint: Color) -> Unit
+) {
+    val darkTheme = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+
+    val containerColor by animateColorAsState(
+        targetValue = when {
+            darkTheme && pressed -> PictureButtonDarkPressed
+            darkTheme -> PictureButtonDark
+            pressed -> PictureButtonLightPressed
+            else -> PictureButtonLight
+        },
+        animationSpec = tween(140),
+        label = "pictureIconButtonBackground"
+    )
+    val tint = when {
+        darkTheme && pressed -> PictureButtonDarkPressedTint
+        darkTheme -> MaterialTheme.colorScheme.primary
+        pressed -> PictureButtonLightPressedTint
+        else -> MaterialTheme.colorScheme.primary
+    }
+
+    Box(
+        modifier = modifier
+            .size(buttonSize)
+            .clip(RoundedCornerShape(cornerRadius))
+            .background(containerColor)
+            .alpha(if (enabled) 1f else 0.5f)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                enabled = enabled,
+                onClick = onClick
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        content(tint)
     }
 }
 
@@ -1175,18 +1239,20 @@ fun StoreTab(
                         }
                     }
                 }
-                IconButton(onClick = { showSearch = true }) {
-                    Icon(
-                        Icons.Default.Search,
-                        contentDescription = "Search",
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                }
-                IconButton(onClick = onSyncClick, enabled = !isSyncing) {
+                Spacer(modifier = Modifier.width(6.dp))
+                PictureIconButton(onClick = onSyncClick, enabled = !isSyncing) { tint ->
                     Icon(
                         if (isSyncing) Icons.Default.Sync else Icons.Default.Refresh,
                         contentDescription = "Refresh",
-                        tint = MaterialTheme.colorScheme.primary
+                        tint = tint
+                    )
+                }
+                Spacer(modifier = Modifier.width(6.dp))
+                PictureIconButton(onClick = { showSearch = true }) { tint ->
+                    Icon(
+                        Icons.Default.Search,
+                        contentDescription = "Search",
+                        tint = tint
                     )
                 }
             }
@@ -1528,8 +1594,12 @@ fun AppCard(
                     }
                     is DownloadState.Progress -> {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            IconButton(onClick = { onCancelDownload(app.packageName) }, modifier = Modifier.size(28.dp)) {
-                                Icon(Icons.Default.Close, contentDescription = "Cancel download", modifier = Modifier.size(16.dp))
+                            PictureIconButton(
+                                onClick = { onCancelDownload(app.packageName) },
+                                buttonSize = 30.dp,
+                                cornerRadius = 10.dp
+                            ) { tint ->
+                                Icon(Icons.Default.Close, contentDescription = "Cancel download", modifier = Modifier.size(16.dp), tint = tint)
                             }
                             Box(contentAlignment = Alignment.Center, modifier = Modifier.size(36.dp)) {
                                 CircularProgressIndicator(
@@ -1814,8 +1884,12 @@ fun UpdatesTab(
                             when (state) {
                                 is DownloadState.Progress -> {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
-                                        IconButton(onClick = { onCancelDownload(app.packageName) }, modifier = Modifier.size(28.dp)) {
-                                            Icon(Icons.Default.Close, contentDescription = "Cancel download", modifier = Modifier.size(16.dp))
+                                        PictureIconButton(
+                                            onClick = { onCancelDownload(app.packageName) },
+                                            buttonSize = 30.dp,
+                                            cornerRadius = 10.dp
+                                        ) { tint ->
+                                            Icon(Icons.Default.Close, contentDescription = "Cancel download", modifier = Modifier.size(16.dp), tint = tint)
                                         }
                                         Box(contentAlignment = Alignment.Center, modifier = Modifier.size(36.dp)) {
                                             CircularProgressIndicator(
@@ -1965,10 +2039,10 @@ fun UpdatesTab(
                                 )
                             }
                             Spacer(modifier = Modifier.width(4.dp))
-                            IconButton(
+                            PictureIconButton(
                                 onClick = { onUninstall(app.packageName) },
-                                modifier = Modifier.size(45.dp)
-                            ) {
+                                buttonSize = 44.dp
+                            ) { _ ->
                                 Icon(
                                     Icons.Default.Delete,
                                     contentDescription = "Uninstall",
@@ -2305,22 +2379,23 @@ fun DownloadsTab(
                         val state = downloadStates[info.packageName]
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             if (state is DownloadState.Progress) {
-                                IconButton(
+                                PictureIconButton(
                                     onClick = { viewModel.cancelDownload(info.packageName); refreshTrigger++ },
-                                    modifier = Modifier.size(32.dp)
-                                ) {
+                                    buttonSize = 32.dp,
+                                    cornerRadius = 10.dp
+                                ) { _ ->
                                     Icon(Icons.Default.Close, contentDescription = "Cancel download", modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.error)
                                 }
                             } else {
-                                IconButton(
+                                PictureIconButton(
                                     onClick = {
                                         viewModel.cancelDownload(info.packageName)
                                         if (info.filePath.isNotEmpty()) java.io.File(info.filePath).delete()
                                         viewModel.deleteDownloadedFile(info.packageName)
                                         refreshTrigger++
                                     },
-                                    modifier = Modifier.size(45.dp)
-                                ) {
+                                    buttonSize = 44.dp
+                                ) { _ ->
                                     Icon(Icons.Default.Delete, contentDescription = "Delete", modifier = Modifier.size(25.dp), tint = MaterialTheme.colorScheme.error)
                                 }
                             }

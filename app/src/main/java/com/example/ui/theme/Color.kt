@@ -27,6 +27,15 @@ val PolishNavBar = Color(0xFF000000)
 val PolishActivePill = Color(0xFFE8DEF8)
 val PolishOnActivePill = Color(0xFF1D192B)
 
+// Picture-style icon buttons: dark gray on OLED, light gray in light theme.
+// Pressed states invert the two so the tap is clearly visible.
+val PictureButtonDark = Color(0xFF26262A)
+val PictureButtonDarkPressed = Color(0xFFE4E5EA)
+val PictureButtonDarkPressedTint = Color(0xFF1C1B1F)
+val PictureButtonLight = Color(0xFFE8EAF0)
+val PictureButtonLightPressed = Color(0xFF3A3A3E)
+val PictureButtonLightPressedTint = Color(0xFFFFFFFF)
+
 // Professional Polish Light Palette
 val PolishLightBackground = Color(0xFFF4F4F6)
 val PolishLightSurface = Color(0xFFFFFFFF)
