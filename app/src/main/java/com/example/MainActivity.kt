@@ -64,6 +64,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.luminance
 import androidx.core.graphics.drawable.toBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -271,6 +272,12 @@ class MainActivity : ComponentActivity() {
 /* Offline warning                                                     */
 /* ------------------------------------------------------------------ */
 
+/** 1px icon/avatar border: dark gray in light mode, light gray in OLED/dark mode. */
+@Composable
+fun appIconBorderColor(): Color =
+    if (MaterialTheme.colorScheme.background.luminance() < 0.5f) Color(0xFFE5E4E2)
+    else Color(0xFF333333)
+
 /** True when the default network currently provides internet access. */
 private fun Context.hasInternet(): Boolean {
     val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return true
@@ -389,7 +396,7 @@ fun AppStoreApp(viewModel: StoreViewModel, authViewModel: AuthViewModel, selecte
     val isDarkModeState by viewModel.isDarkMode.collectAsState()
     val autoDownloadUpdates by viewModel.autoDownloadUpdates.collectAsState()
     val effectiveDark = if (useDeviceThemeState) isSystemInDarkTheme() else isDarkModeState
-    val iconBorderColor = if (isSystemInDarkTheme()) Color(0xFFE5E4E2) else Color(0xFF333333)
+    val iconBorderColor = appIconBorderColor()
 
     fun refreshWithSelfUpdateCheck() {
         // Refresh the Gmail avatar along with the store (pull-to-refresh / tab switch).
@@ -402,6 +409,14 @@ fun AppStoreApp(viewModel: StoreViewModel, authViewModel: AuthViewModel, selecte
         viewModel.checkSelfUpdate { hasUpdate ->
             if (hasUpdate && autoDownloadUpdates) onShowSelfUpdateDialogChange(true)
         }
+    }
+
+    // Hard refresh (Home refresh button): drop the in-memory image cache and rescan
+    // installed packages, so every row is rebuilt from fresh Drive data.
+    fun hardRefresh() {
+        coil.Coil.imageLoader(context).memoryCache?.clear()
+        viewModel.refreshInstalledPackages()
+        refreshWithSelfUpdateCheck()
     }
 
     val pagerState = rememberPagerState(pageCount = { 5 })
@@ -501,29 +516,38 @@ fun AppStoreApp(viewModel: StoreViewModel, authViewModel: AuthViewModel, selecte
     }
 
     if (showSelfUpdateDialog) {
-        // Compact Meter Manager-style update popup: icon, title, version text, blue Update button.
+        // Force update popup, same size and style as Mess Manager's: 340dp max width,
+        // 18dp corners, 14dp padding, 34dp icon, 15sp title, 12.5sp text, blue full-width button.
         // Non-dismissible until the update flow runs (dialog stays open while downloading).
         val selfUpdateApp = viewModel.selfUpdateApp.collectAsState().value ?: viewModel.getCachedSelfUpdateApp()
         val selfDlState = downloadStates[context.packageName]
         val selfBusy = selfDlState is DownloadState.Progress || selfDlState is DownloadState.Completed
-        AlertDialog(
+        Dialog(
             onDismissRequest = { },
             properties = DialogProperties(
                 usePlatformDefaultWidth = false,
                 dismissOnBackPress = false,
                 dismissOnClickOutside = false
-            ),
-            containerColor = MaterialTheme.colorScheme.surface,
-            shape = RoundedCornerShape(20.dp),
-            text = {
-                // Meter Manager-style scrim: dim the background behind the popup
-                val popupView = LocalView.current
-                SideEffect {
-                    (popupView.parent as? DialogWindowProvider)?.window?.setDimAmount(0.5f)
-                }
+            )
+        ) {
+            // Meter Manager-style scrim: dim the background behind the popup
+            val popupView = LocalView.current
+            SideEffect {
+                (popupView.parent as? DialogWindowProvider)?.window?.setDimAmount(0.5f)
+            }
+            Box(
+                modifier = Modifier.fillMaxWidth().padding(14.dp),
+                contentAlignment = Alignment.Center
+            ) {
+            Card(
+                modifier = Modifier.widthIn(max = 340.dp).fillMaxWidth(),
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+            ) {
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp)
+                    modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 16.dp, bottom = 14.dp)
                 ) {
                     // Adaptive launcher icons (mipmap-anydpi-v26 XML) crash Compose's
                     // painterResource ("Only VectorDrawables and rasterized asset types
@@ -550,10 +574,12 @@ fun AppStoreApp(viewModel: StoreViewModel, authViewModel: AuthViewModel, selecte
                         error = launcherFallback,
                         fallback = launcherFallback,
                         modifier = Modifier
-                            .size(36.dp)
+                            .size(34.dp)
                             .clip(RoundedCornerShape(8.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant)
+                            .border(1.dp, iconBorderColor, RoundedCornerShape(8.dp))
                     )
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(modifier = Modifier.height(4.dp))
                     Text(
                         "Update Available",
                         fontSize = 15.sp,
@@ -561,14 +587,14 @@ fun AppStoreApp(viewModel: StoreViewModel, authViewModel: AuthViewModel, selecte
                         textAlign = TextAlign.Center,
                         color = MaterialTheme.colorScheme.onSurface
                     )
-                    Spacer(modifier = Modifier.height(4.dp))
+                    Spacer(modifier = Modifier.height(2.dp))
                     Text(
                         "A new version (${selfUpdateApp.versionName}) is available.",
                         fontSize = 12.5.sp,
                         textAlign = TextAlign.Center,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f)
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    Spacer(modifier = Modifier.height(16.dp))
+                    Spacer(modifier = Modifier.height(14.dp))
                     Button(
                         onClick = {
                             when {
@@ -586,7 +612,7 @@ fun AppStoreApp(viewModel: StoreViewModel, authViewModel: AuthViewModel, selecte
                             disabledContentColor = Color.White
                         ),
                         shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.fillMaxWidth().height(44.dp)
+                        modifier = Modifier.fillMaxWidth().height(40.dp)
                     ) {
                         Text(
                             when {
@@ -594,14 +620,14 @@ fun AppStoreApp(viewModel: StoreViewModel, authViewModel: AuthViewModel, selecte
                                 selfDlState is DownloadState.Completed -> "Installing..."
                                 else -> "Update"
                             },
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 14.sp
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 13.sp
                         )
                     }
                 }
-            },
-            confirmButton = { }
-        )
+            }
+            }
+        }
     }
 
     // Icon-less custom toast pill (bottom-center) for the update-flow messages.
@@ -721,7 +747,7 @@ fun AppStoreApp(viewModel: StoreViewModel, authViewModel: AuthViewModel, selecte
                         },
                         onCancelDownload = { pkg -> viewModel.cancelDownload(pkg) },
                         isSyncing = isSyncing,
-                        onSyncClick = { refreshWithSelfUpdateCheck() },
+                        onSyncClick = { hardRefresh() },
                         onLoadDescription = { app, cb -> viewModel.lazyLoadDescription(app, cb) },
                         onTabSelected = onTabSelected,
                         userName = userName,
@@ -775,7 +801,7 @@ fun AppStoreApp(viewModel: StoreViewModel, authViewModel: AuthViewModel, selecte
                         },
                         onCancelDownload = { pkg -> viewModel.cancelDownload(pkg) },
                         isSyncing = isSyncing,
-                        onSyncClick = { refreshWithSelfUpdateCheck() },
+                        onSyncClick = { hardRefresh() },
                         onLoadDescription = { app, cb -> viewModel.lazyLoadDescription(app, cb) },
                         onTabSelected = onTabSelected,
                         userName = userName,
@@ -943,9 +969,9 @@ private fun rememberRotatingHeader(userName: String?): StoreHeaderText {
         }
     }
     return if (index == 0) {
-        StoreHeaderText("App Store", "Discover, Download, and Update Apps", avatar = false)
+        StoreHeaderText("App Store", "Find, install & update apps", avatar = false)
     } else {
-        StoreHeaderText(greeting, name ?: "Discover, Download, and Update Apps", avatar = true)
+        StoreHeaderText(greeting, name ?: "Find, install & update apps", avatar = true)
     }
 }
 
@@ -1046,7 +1072,7 @@ fun StoreTab(
 ) {
     var showSearch by remember { mutableStateOf(false) }
     val header = rememberRotatingHeader(userName)
-    val iconBorderColor = if (isSystemInDarkTheme()) Color(0xFFE5E4E2) else Color(0xFF333333)
+    val iconBorderColor = appIconBorderColor()
     val context = LocalContext.current
     // Bumped when the avatar file is re-downloaded after a profile reload.
     val iconGeneration by IconCache.generation.collectAsState()
@@ -1081,7 +1107,8 @@ fun StoreTab(
                                 modifier = Modifier
                                     .size(44.dp)
                                     .clip(RoundedCornerShape(12.dp))
-                                    .background(MaterialTheme.colorScheme.primary),
+                                    .background(MaterialTheme.colorScheme.primary)
+                                    .border(1.dp, iconBorderColor, RoundedCornerShape(12.dp)),
                                 contentAlignment = Alignment.Center
                             ) {
                                 if (avatarModel != null) {
@@ -1108,7 +1135,7 @@ fun StoreTab(
                             Image(
                                 painter = painterResource(id = R.drawable.app_store_icon),
                                 contentDescription = "Logo",
-                                modifier = Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).border(0.5.dp, iconBorderColor, RoundedCornerShape(12.dp)),
+                                modifier = Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).border(1.dp, iconBorderColor, RoundedCornerShape(12.dp)),
                                 contentScale = ContentScale.Crop
                             )
                         }
@@ -1334,7 +1361,7 @@ fun AppCard(
     var showLongPressMenu by remember { mutableStateOf(false) }
     var showDescription by remember { mutableStateOf(false) }
     val ctx = LocalContext.current
-    val iconBorderColor = if (isSystemInDarkTheme()) Color(0xFFE5E4E2) else Color(0xFF333333)
+    val iconBorderColor = appIconBorderColor()
     val installedVerName = remember(app.packageName, installedVersion) {
         try { ctx.packageManager.getPackageInfo(app.packageName, 0).versionName ?: "" } catch (_: Exception) { "" }
     }
@@ -1374,8 +1401,8 @@ fun AppCard(
                 modifier = Modifier
                     .size(56.dp)
                     .clip(RoundedCornerShape(12.dp))
-                    .border(0.5.dp, iconBorderColor, RoundedCornerShape(12.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant),
+                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                    .border(1.dp, iconBorderColor, RoundedCornerShape(12.dp)),
                 contentScale = ContentScale.Crop
             )
 
@@ -1600,7 +1627,7 @@ fun UpdatesTab(
     onRefresh: () -> Unit = {},
     onLoadDescription: ((AppItem, (String) -> Unit) -> Unit)? = null
 ) {
-    val iconBorderColor = if (isSystemInDarkTheme()) Color(0xFFE5E4E2) else Color(0xFF333333)
+    val iconBorderColor = appIconBorderColor()
     RefreshPillBox(
         isRefreshing = isSyncing,
         onRefresh = onRefresh,
@@ -1749,8 +1776,8 @@ fun UpdatesTab(
                                 modifier = Modifier
                                     .size(56.dp)
                                     .clip(RoundedCornerShape(12.dp))
-                                    .border(0.5.dp, iconBorderColor, RoundedCornerShape(12.dp))
-                                    .background(MaterialTheme.colorScheme.surfaceVariant),
+                                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                                    .border(1.dp, iconBorderColor, RoundedCornerShape(12.dp)),
                                 contentScale = ContentScale.Crop
                             )
                             Spacer(modifier = Modifier.width(12.dp))
@@ -1903,8 +1930,8 @@ fun UpdatesTab(
                                 modifier = Modifier
                                     .size(48.dp)
                                     .clip(RoundedCornerShape(12.dp))
-                                    .border(0.5.dp, iconBorderColor, RoundedCornerShape(12.dp))
-                                    .background(MaterialTheme.colorScheme.surfaceVariant),
+                                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                                    .border(1.dp, iconBorderColor, RoundedCornerShape(12.dp)),
                                 contentScale = ContentScale.Crop
                             )
                             Spacer(modifier = Modifier.width(12.dp))
@@ -2004,7 +2031,7 @@ fun DownloadsTab(
     onRefresh: () -> Unit = {}
 ) {
     val context = LocalContext.current
-    val iconBorderColor = if (isSystemInDarkTheme()) Color(0xFFE5E4E2) else Color(0xFF333333)
+    val iconBorderColor = appIconBorderColor()
     var refreshTrigger by remember { mutableStateOf(0) }
 
     val downloadedFiles = remember(refreshTrigger, downloadStates) {
@@ -2185,7 +2212,7 @@ fun DownloadsTab(
                                 modifier = Modifier
                                     .size(48.dp)
                                     .clip(RoundedCornerShape(10.dp))
-                                    .border(0.5.dp, iconBorderColor, RoundedCornerShape(10.dp)),
+                                    .border(1.dp, iconBorderColor, RoundedCornerShape(10.dp)),
                                 contentScale = ContentScale.Crop
                             )
                         } else {
@@ -2209,7 +2236,7 @@ fun DownloadsTab(
                                     modifier = Modifier
                                         .size(48.dp)
                                         .clip(RoundedCornerShape(10.dp))
-                                        .border(0.5.dp, iconBorderColor, RoundedCornerShape(10.dp)),
+                                        .border(1.dp, iconBorderColor, RoundedCornerShape(10.dp)),
                                     contentScale = ContentScale.Crop
                                 )
                             } else {
@@ -2587,7 +2614,7 @@ fun AppDescriptionDialog(
     if (showDescription) {
         val isInstalled = installedVersion != null
         val ctx = LocalContext.current
-        val iconBorderColor = if (isSystemInDarkTheme()) Color(0xFFE5E4E2) else Color(0xFF333333)
+        val iconBorderColor = appIconBorderColor()
         val hasUpdate = isInstalled && installedVerName?.let { ctx.isUpdateAvailable(app, installedVersion!!, it) } == true
         var descText by remember { mutableStateOf("") }
         val settingsLines = remember(descText) {
@@ -2647,8 +2674,8 @@ fun AppDescriptionDialog(
                             modifier = Modifier
                                 .size(56.dp)
                                 .clip(RoundedCornerShape(12.dp))
-                                .border(0.5.dp, iconBorderColor, RoundedCornerShape(12.dp))
-                                .background(MaterialTheme.colorScheme.surfaceVariant),
+                                .background(MaterialTheme.colorScheme.surfaceVariant)
+                                .border(1.dp, iconBorderColor, RoundedCornerShape(12.dp)),
                             contentScale = ContentScale.Crop
                         )
                         Spacer(modifier = Modifier.width(12.dp))
@@ -3068,7 +3095,7 @@ fun SettingsTab(
     val downloadStates by viewModel.downloadStates.collectAsState()
     val profileRevision by authViewModel.profileRevision.collectAsState()
     val iconGeneration by IconCache.generation.collectAsState()
-    val iconBorderColor = if (isSystemInDarkTheme()) Color(0xFFE5E4E2) else Color(0xFF333333)
+    val iconBorderColor = appIconBorderColor()
 
     val notifPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -3134,7 +3161,8 @@ fun SettingsTab(
                         modifier = Modifier
                             .size(56.dp)
                             .clip(RoundedCornerShape(16.dp))
-                            .background(MaterialTheme.colorScheme.primary),
+                            .background(MaterialTheme.colorScheme.primary)
+                            .border(1.dp, iconBorderColor, RoundedCornerShape(16.dp)),
                         contentAlignment = Alignment.Center
                     ) {
                         if (avatarModel != null) {
@@ -3519,7 +3547,7 @@ fun SettingsTab(
                             title = {},
                             text = {
                                 Column(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                                    Image(painter = painterResource(id = R.drawable.app_store_icon), contentDescription = "App Store Icon", modifier = Modifier.size(56.dp).clip(RoundedCornerShape(12.dp)).border(0.5.dp, iconBorderColor, RoundedCornerShape(12.dp)), contentScale = ContentScale.Crop)
+                                    Image(painter = painterResource(id = R.drawable.app_store_icon), contentDescription = "App Store Icon", modifier = Modifier.size(56.dp).clip(RoundedCornerShape(12.dp)).border(1.dp, iconBorderColor, RoundedCornerShape(12.dp)), contentScale = ContentScale.Crop)
                                     Text("App Store", fontSize = 16.sp, fontWeight = FontWeight.Bold)
                                     Spacer(modifier = Modifier.height(4.dp))
                                     if (aboutDesc.isNotEmpty()) {

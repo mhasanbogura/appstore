@@ -250,15 +250,87 @@ tasks.register("publishToDrive") {
     }
 }
 
+// ---------------------------------------------------------------------------
+// Release notes style
+//
+// Every release uses the same two-section layout (as in v1.10.55):
+//
+//   ## New Features
+//   - <change>: <what changed>
+//
+//   ## Improvements
+//   - <change>: <what changed>
+//
+// New Features always comes first and Improvements second, every entry is one
+// "- " bullet, and a section with no entries is dropped instead of shipping an
+// empty heading. RELEASE_NOTES.md and the published GitHub release body are
+// both written through these helpers, so the published style always matches.
+// ---------------------------------------------------------------------------
+val releaseNotesHeader =
+    "<!-- Notes for the NEXT release: add New Features / Improvements entries, delete empty headings. -->"
+
+val releaseNotesSections = listOf("New Features", "Improvements")
+
 // Skeleton RELEASE_NOTES.md is reset to after a successful publish.
-val emptyReleaseNotes = """
-    <!-- Notes for the NEXT release: add New Features / Improvements entries, delete empty headings. -->
+val releaseNotesTemplate =
+    releaseNotesHeader + "\n\n## New Features\n\n## Improvements\n"
 
-    ## New Features
+// Reads release notes in any rough shape (comments, "*"/"-"/numbered bullets,
+// extra blank lines, Changes/Fixes headings) into the two fixed sections.
+fun parseReleaseNotes(text: String): Map<String, List<String>> {
+    val sections = linkedMapOf(
+        releaseNotesSections[0] to mutableListOf<String>(),
+        releaseNotesSections[1] to mutableListOf<String>(),
+    )
+    var heading = releaseNotesSections[0]
+    text.replace(Regex("(?s)<!--.*?-->"), "").lines().forEach { raw ->
+        val line = raw.trim()
+        when {
+            line.startsWith("## ") -> {
+                val name = line.removePrefix("## ").trim()
+                heading = when {
+                    name.equals("New Features", ignoreCase = true) -> releaseNotesSections[0]
+                    name.equals("Improvements", ignoreCase = true) ||
+                        name.equals("Changes", ignoreCase = true) ||
+                        name.equals("Fixes", ignoreCase = true) ||
+                        name.equals("Bug Fixes", ignoreCase = true) -> releaseNotesSections[1]
+                    else -> {
+                        logger.warn("Release notes: unknown section '$name', its entries go to Improvements")
+                        releaseNotesSections[1]
+                    }
+                }
+            }
+            line.isEmpty() -> Unit
+            else -> {
+                val entry = line
+                    .removePrefix("- ").removePrefix("* ").removePrefix("• ")
+                    .replace(Regex("^\\d+[.)]\\s+"), "")
+                    .trim()
+                val entries = sections.getValue(heading)
+                if (entry.isNotEmpty() && !entries.contains(entry)) entries.add(entry)
+            }
+        }
+    }
+    return sections
+}
 
-    ## Improvements
+// Published body: the fixed style, with empty sections left out.
+fun canonicalReleaseNotes(text: String): String =
+    parseReleaseNotes(text).entries
+        .filter { it.value.isNotEmpty() }
+        .joinToString("\n\n") { (heading, entries) ->
+            (listOf("## $heading", "") + entries.map { "- $it" }).joinToString("\n")
+        }
 
-""".trimIndent()
+// RELEASE_NOTES.md: canonical entries, but both headings and the reminder
+// comment always stay, so the next release starts from the same skeleton.
+fun releaseNotesFile(text: String): String {
+    val parsed = parseReleaseNotes(text)
+    val body = releaseNotesSections.joinToString("\n\n") { heading ->
+        (listOf("## $heading", "") + parsed.getValue(heading).map { "- $it" }).joinToString("\n")
+    }
+    return releaseNotesHeader + "\n\n" + body.trimEnd() + "\n"
+}
 
 // Collect the notes for a release before publishing:
 //   gradlew addReleaseNotes -Pnew="..." -Pchanges="..." -Pfixes="..."
@@ -270,8 +342,6 @@ tasks.register("addReleaseNotes") {
     notCompatibleWithConfigurationCache("Writes RELEASE_NOTES.md from ad-hoc -P values")
     doLast {
         val notesFile = project.rootProject.file("RELEASE_NOTES.md")
-        val lines = (if (notesFile.isFile) notesFile.readText() else emptyReleaseNotes)
-            .lines().toMutableList()
 
         fun entries(key: String): List<String> =
             (project.findProperty(key) as String?)
@@ -283,46 +353,48 @@ tasks.register("addReleaseNotes") {
         // Changes and fixes are both "Improvements" in the published release.
         // Supported -P flag names (case-sensitive in Gradle): -Pchanges, -Pfixes
         // Also supported: -PChanges (finds -Pchanges property), -PFixes (finds -PFixes property), -PBug Fixes (finds -PBug Fixes property)
-        val sections = listOf(
-            "New Features" to entries("new"),
-            "Improvements" to (entries("changes") + entries("Changes") + entries("fixes") + entries("Fixes") + entries("Bug Fixes")),
-        )
+        val newEntries = entries("new")
+        val improvementEntries = entries("changes") + entries("Changes") + entries("fixes") + entries("Fixes") + entries("Bug Fixes")
 
-        var added = 0
-        for ((heading, items) in sections) {
-            if (items.isEmpty()) continue
-            val header = "## $heading"
-            val bullets = items.map { "- $it" }
-            val hIdx = lines.indexOfFirst { it.trim() == header }
-
-            if (hIdx < 0) {
-                if (lines.isNotEmpty() && lines.last().isNotBlank()) lines.add("")
-                lines.addAll(listOf(header, "") + bullets + "")
-                added += bullets.size
-                continue
-            }
-
-            // Insert after the section's existing entries, before the next heading.
-            var end = lines.size
-            for (i in hIdx + 1 until lines.size) {
-                if (lines[i].startsWith("## ")) { end = i; break }
-            }
-            var insertAt = end
-            while (insertAt > hIdx + 1 && lines[insertAt - 1].isBlank()) insertAt--
-            val block = if (insertAt == hIdx + 1) listOf("") + bullets else bullets
-            lines.addAll(insertAt, block)
-            added += bullets.size
-        }
-
-        if (added == 0) {
+        if (newEntries.isEmpty() && improvementEntries.isEmpty()) {
             logger.warn(
                 "No notes added. Pass -Pnew=... -Pchanges=... -Pfixes=... " +
                     "(separate multiple bullets with ' | ')."
             )
             return@doLast
         }
-        notesFile.writeText(lines.joinToString("\n").trimEnd() + "\n")
-        logger.lifecycle("RELEASE_NOTES.md: added $added entr${if (added == 1) "y" else "ies"}")
+
+        // Append through the same parser/normalizer used for publishing, so the
+        // file always ends up in the fixed style no matter how entries arrive.
+        val existing = if (notesFile.isFile) notesFile.readText() else releaseNotesTemplate
+        val appended = buildString {
+            append(existing.trimEnd())
+            append("\n\n## New Features\n")
+            newEntries.forEach { append("- $it\n") }
+            append("\n## Improvements\n")
+            improvementEntries.forEach { append("- $it\n") }
+        }
+        notesFile.writeText(releaseNotesFile(appended))
+        logger.lifecycle(
+            "RELEASE_NOTES.md: ${newEntries.size + improvementEntries.size} entries " +
+                "in New Features / Improvements style"
+        )
+    }
+}
+
+// Prints the body exactly as it will be published, without releasing anything:
+//   gradlew releaseNotesPreview
+tasks.register("releaseNotesPreview") {
+    group = "publishing"
+    description = "Prints the release body in the New Features / Improvements style."
+    notCompatibleWithConfigurationCache("Reads RELEASE_NOTES.md at execution time")
+    doLast {
+        val notesFile = project.rootProject.file("RELEASE_NOTES.md")
+        val notes = if (notesFile.isFile) canonicalReleaseNotes(notesFile.readText()) else ""
+        logger.lifecycle(
+            if (notes.isBlank()) "(no notes: GitHub generated notes would be used)"
+            else notes.trimEnd()
+        )
     }
 }
 
@@ -358,41 +430,17 @@ tasks.register("releaseToGitHub") {
             .start().waitFor()
 
         // Release body = the New Features / Improvements sections from
-        // RELEASE_NOTES.md. Sections with no entries are dropped, so an empty
-        // heading never shows up in the release. Falls back to GitHub's
-        // generated notes when there is nothing to publish.
+        // RELEASE_NOTES.md, written through canonicalReleaseNotes() so every
+        // release keeps the same layout. Sections with no entries are dropped,
+        // so an empty heading never shows up; falls back to GitHub's generated
+        // notes when there is nothing to publish.
         val notesFile = project.rootProject.file("RELEASE_NOTES.md")
-        fun notesWithoutEmptySections(text: String): String {
-            val sections = mutableListOf<Pair<String, MutableList<String>>>()
-            var heading: String? = null
-            var body = mutableListOf<String>()
-            fun flush() {
-                val h = heading ?: return
-                while (body.isNotEmpty() && body.first().isBlank()) body.removeAt(0)
-                while (body.isNotEmpty() && body.last().isBlank()) body.removeAt(body.size - 1)
-                if (body.isNotEmpty()) sections.add(h to body)
-            }
-            text.replace(Regex("(?s)<!--.*?-->"), "").lines().forEach { raw ->
-                val line = raw.trimEnd()
-                if (line.trimStart().startsWith("## ")) {
-                    flush()
-                    heading = line.trim()
-                    body = mutableListOf()
-                } else if (heading != null) {
-                    body.add(line)
-                }
-            }
-            flush()
-            return sections.joinToString("\n\n") { (h, b) ->
-                (listOf(h, "") + b).joinToString("\n")
-            }
-        }
-        val notes = if (notesFile.isFile) notesWithoutEmptySections(notesFile.readText()) else ""
+        val notes = if (notesFile.isFile) canonicalReleaseNotes(notesFile.readText()) else ""
         val hasNotes = notes.isNotBlank()
         val bodyFile = file("build/outputs/apk/debug/release-notes.md")
         if (hasNotes) {
             bodyFile.parentFile.mkdirs()
-            bodyFile.writeText(notes + "\n")
+            bodyFile.writeText(notes.trimEnd() + "\n")
         }
 
         // Create release with APK
@@ -416,7 +464,7 @@ tasks.register("releaseToGitHub") {
             logger.lifecycle(output.trim())
             if (hasNotes) {
                 // These notes are live now; start the next release clean.
-                notesFile.writeText(emptyReleaseNotes)
+                notesFile.writeText(releaseNotesTemplate)
                 logger.lifecycle("RELEASE_NOTES.md reset for the next release")
             }
         } else {
