@@ -9,6 +9,10 @@ import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+
+/** Shared corner radius used across the app so every rounded surface matches. */
+val AppCornerRadius = 10.dp
 
 private val DarkColorScheme = darkColorScheme(
     primary = PolishPrimary,

@@ -106,6 +106,7 @@ import androidx.core.content.FileProvider
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.example.data.local.AppItem
+import com.example.ui.theme.AppCornerRadius
 import com.example.ui.theme.MyApplicationTheme
 import com.example.ui.theme.PictureButtonDark
 import com.example.ui.theme.PictureButtonDarkPressed
@@ -622,7 +623,7 @@ fun AppStoreApp(viewModel: StoreViewModel, authViewModel: AuthViewModel, selecte
             ) {
             Card(
                 modifier = Modifier.widthIn(max = 340.dp).fillMaxWidth(),
-                shape = RoundedCornerShape(18.dp),
+                shape = RoundedCornerShape(AppCornerRadius),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                 border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
             ) {
@@ -656,9 +657,9 @@ fun AppStoreApp(viewModel: StoreViewModel, authViewModel: AuthViewModel, selecte
                         fallback = launcherFallback,
                         modifier = Modifier
                             .size(34.dp)
-                            .clip(RoundedCornerShape(8.dp))
+                            .clip(RoundedCornerShape(AppCornerRadius))
                             .background(MaterialTheme.colorScheme.surfaceVariant)
-                            .border(1.dp, iconBorderColor, RoundedCornerShape(8.dp))
+                            .border(1.dp, iconBorderColor, RoundedCornerShape(AppCornerRadius))
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
@@ -692,7 +693,7 @@ fun AppStoreApp(viewModel: StoreViewModel, authViewModel: AuthViewModel, selecte
                             disabledContainerColor = Color(0xFF2563EB).copy(alpha = 0.6f),
                             disabledContentColor = Color.White
                         ),
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(AppCornerRadius),
                         modifier = Modifier.fillMaxWidth().height(40.dp)
                     ) {
                         Text(
@@ -1003,7 +1004,7 @@ private fun RowScope.NavBarItem(
         modifier = Modifier
             .weight(1f)
             .padding(horizontal = 4.dp)
-            .clip(RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(AppCornerRadius))
             .background(boxColor)
             .clickable { onClick() }
             .padding(vertical = 8.dp)
@@ -1092,7 +1093,7 @@ fun RefreshPillBox(
                     .padding(top = 12.dp)
             ) {
                 Surface(
-                    shape = RoundedCornerShape(22.dp),
+                    shape = RoundedCornerShape(AppCornerRadius),
                     color = MaterialTheme.colorScheme.surface,
                     border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)),
                     shadowElevation = 4.dp
@@ -1187,9 +1188,9 @@ fun StoreTab(
                             Box(
                                 modifier = Modifier
                                     .size(44.dp)
-                                    .clip(RoundedCornerShape(12.dp))
+                                    .clip(RoundedCornerShape(AppCornerRadius))
                                     .background(MaterialTheme.colorScheme.primary)
-                                    .border(1.dp, iconBorderColor, RoundedCornerShape(12.dp)),
+                                    .border(1.dp, iconBorderColor, RoundedCornerShape(AppCornerRadius)),
                                 contentAlignment = Alignment.Center
                             ) {
                                 if (avatarModel != null) {
@@ -1216,7 +1217,7 @@ fun StoreTab(
                             Image(
                                 painter = painterResource(id = R.drawable.app_store_icon),
                                 contentDescription = "Logo",
-                                modifier = Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).border(1.dp, iconBorderColor, RoundedCornerShape(12.dp)),
+                                modifier = Modifier.size(44.dp).clip(RoundedCornerShape(AppCornerRadius)).border(1.dp, iconBorderColor, RoundedCornerShape(AppCornerRadius)),
                                 contentScale = ContentScale.Crop
                             )
                         }
@@ -1320,6 +1321,7 @@ fun StoreTab(
                                 textAlign = TextAlign.Center
                             )
                         },
+                        shape = RoundedCornerShape(AppCornerRadius),
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -1347,7 +1349,7 @@ fun StoreTab(
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { showSearch = false }),
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).focusRequester(focusRequester),
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(AppCornerRadius),
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
                     unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
@@ -1483,7 +1485,7 @@ fun AppCard(
                     onLongPress = { showLongPressMenu = true }
                 )
             },
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(AppCornerRadius),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surface
         ),
@@ -1508,9 +1510,9 @@ fun AppCard(
                 contentDescription = "${app.name} icon",
                 modifier = Modifier
                     .size(56.dp)
-                    .clip(RoundedCornerShape(12.dp))
+                    .clip(RoundedCornerShape(AppCornerRadius))
                     .background(MaterialTheme.colorScheme.surfaceVariant)
-                    .border(1.dp, iconBorderColor, RoundedCornerShape(12.dp)),
+                    .border(1.dp, iconBorderColor, RoundedCornerShape(AppCornerRadius)),
                 contentScale = ContentScale.Crop
             )
 
@@ -1571,7 +1573,7 @@ fun AppCard(
                                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                                 modifier = Modifier.height(40.dp).widthIn(min = 75.dp),
                                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 2.dp),
-                                shape = RoundedCornerShape(14.dp)
+                                shape = RoundedCornerShape(AppCornerRadius)
                             ) {
                                 Icon(Icons.Default.OpenInBrowser, contentDescription = null, modifier = Modifier.size(14.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
@@ -1593,7 +1595,7 @@ fun AppCard(
                                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                                 modifier = Modifier.height(40.dp).widthIn(min = 75.dp),
                                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 2.dp),
-                                shape = RoundedCornerShape(14.dp)
+                                shape = RoundedCornerShape(AppCornerRadius)
                             ) {
                                 Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(14.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
@@ -1620,7 +1622,7 @@ fun AppCard(
                                 ),
                                 modifier = Modifier.height(40.dp).widthIn(min = 75.dp),
                                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 2.dp),
-                                shape = RoundedCornerShape(14.dp)
+                                shape = RoundedCornerShape(AppCornerRadius)
                             ) {
                                 Text(
                                     text = when {
@@ -1667,7 +1669,7 @@ fun AppCard(
                             ),
                             modifier = Modifier.height(40.dp).widthIn(min = 75.dp),
                             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 2.dp),
-                            shape = RoundedCornerShape(14.dp)
+                            shape = RoundedCornerShape(AppCornerRadius)
                         ) {
                             Text("Install", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         }
@@ -1797,7 +1799,7 @@ fun UpdatesTab(
                 item {
                     Card(
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(14.dp),
+                        shape = RoundedCornerShape(AppCornerRadius),
                         colors = CardDefaults.cardColors(
                             containerColor = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.3f)
                         )
@@ -1869,7 +1871,7 @@ fun UpdatesTab(
                                                 onClick = { showAppDesc = true },
                                                 onLongClick = { showAppDescLong = true }
                                             ),
-                        shape = RoundedCornerShape(16.dp),
+                        shape = RoundedCornerShape(AppCornerRadius),
                         colors = CardDefaults.cardColors(
                             containerColor = MaterialTheme.colorScheme.surface
                         ),
@@ -1892,9 +1894,9 @@ fun UpdatesTab(
                                 contentDescription = null,
                                 modifier = Modifier
                                     .size(56.dp)
-                                    .clip(RoundedCornerShape(12.dp))
+                                    .clip(RoundedCornerShape(AppCornerRadius))
                                     .background(MaterialTheme.colorScheme.surfaceVariant)
-                                    .border(1.dp, iconBorderColor, RoundedCornerShape(12.dp)),
+                                    .border(1.dp, iconBorderColor, RoundedCornerShape(AppCornerRadius)),
                                 contentScale = ContentScale.Crop
                             )
                             Spacer(modifier = Modifier.width(12.dp))
@@ -1961,7 +1963,7 @@ fun UpdatesTab(
                                         colors = ButtonDefaults.buttonColors(containerColor = if (hasUpdate) Color(0xFFFF7F7F) else MaterialTheme.colorScheme.primary),
                                         modifier = Modifier.height(40.dp).widthIn(min = 75.dp),
                                         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 2.dp),
-                                        shape = RoundedCornerShape(14.dp)
+                                        shape = RoundedCornerShape(AppCornerRadius)
                                     ) { Text(if (hasUpdate) "Update" else "Install", fontSize = 12.sp, fontWeight = FontWeight.Bold) }
                                 }
                                 else -> {
@@ -1970,7 +1972,7 @@ fun UpdatesTab(
                                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF7F7F)),
                                         modifier = Modifier.height(40.dp).widthIn(min = 75.dp),
                                         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 2.dp),
-                                        shape = RoundedCornerShape(14.dp)
+                                        shape = RoundedCornerShape(AppCornerRadius)
                                     ) { Text("Update", fontSize = 12.sp, fontWeight = FontWeight.Bold) }
                                 }
                             }
@@ -2027,7 +2029,7 @@ fun UpdatesTab(
                                                 onClick = { showAppDesc = true },
                                                 onLongClick = { showAppDescLong = true }
                                             ),
-                        shape = RoundedCornerShape(16.dp),
+                        shape = RoundedCornerShape(AppCornerRadius),
                         colors = CardDefaults.cardColors(
                             containerColor = MaterialTheme.colorScheme.surface
                         ),
@@ -2050,9 +2052,9 @@ fun UpdatesTab(
                                 contentDescription = null,
                                 modifier = Modifier
                                     .size(48.dp)
-                                    .clip(RoundedCornerShape(12.dp))
+                                    .clip(RoundedCornerShape(AppCornerRadius))
                                     .background(MaterialTheme.colorScheme.surfaceVariant)
-                                    .border(1.dp, iconBorderColor, RoundedCornerShape(12.dp)),
+                                    .border(1.dp, iconBorderColor, RoundedCornerShape(AppCornerRadius)),
                                 contentScale = ContentScale.Crop
                             )
                             Spacer(modifier = Modifier.width(12.dp))
@@ -2109,7 +2111,7 @@ fun UpdatesTab(
                                 colors = ButtonDefaults.buttonColors(containerColor = if (hasUpdate) Color(0xFFFF7F7F) else MaterialTheme.colorScheme.primary),
                                 modifier = Modifier.height(40.dp).widthIn(min = 75.dp),
                                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 2.dp),
-                                shape = RoundedCornerShape(14.dp)
+                                shape = RoundedCornerShape(AppCornerRadius)
                             ) { Text(if (hasUpdate) "Update" else "Open", fontSize = 12.sp, fontWeight = FontWeight.Bold) }
                         }
                     }
@@ -2312,7 +2314,7 @@ fun DownloadsTab(
                             onClick = { if (storeApp != null) showDlDesc = true },
                             onLongClick = { if (storeApp != null) showDlDescLong = true }
                         ),
-                    shape = RoundedCornerShape(16.dp),
+                    shape = RoundedCornerShape(AppCornerRadius),
                     colors = CardDefaults.cardColors(
                         containerColor = MaterialTheme.colorScheme.surface
                     ),
@@ -2336,8 +2338,8 @@ fun DownloadsTab(
                                 contentDescription = null,
                                 modifier = Modifier
                                     .size(48.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .border(1.dp, iconBorderColor, RoundedCornerShape(10.dp)),
+                                    .clip(RoundedCornerShape(AppCornerRadius))
+                                    .border(1.dp, iconBorderColor, RoundedCornerShape(AppCornerRadius)),
                                 contentScale = ContentScale.Crop
                             )
                         } else {
@@ -2360,15 +2362,15 @@ fun DownloadsTab(
                                     contentDescription = null,
                                     modifier = Modifier
                                         .size(48.dp)
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .border(1.dp, iconBorderColor, RoundedCornerShape(10.dp)),
+                                        .clip(RoundedCornerShape(AppCornerRadius))
+                                        .border(1.dp, iconBorderColor, RoundedCornerShape(AppCornerRadius)),
                                     contentScale = ContentScale.Crop
                                 )
                             } else {
                                 Icon(
                                     imageVector = Icons.Default.Download,
                                     contentDescription = null,
-                                    modifier = Modifier.size(48.dp).clip(RoundedCornerShape(10.dp)),
+                                    modifier = Modifier.size(48.dp).clip(RoundedCornerShape(AppCornerRadius)),
                                     tint = MaterialTheme.colorScheme.primary
                                 )
                             }
@@ -2488,7 +2490,7 @@ fun DownloadsTab(
                                             colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF7F7F)),
                                             modifier = Modifier.height(40.dp).widthIn(min = 75.dp),
                                             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 2.dp),
-                                            shape = RoundedCornerShape(14.dp)
+                                            shape = RoundedCornerShape(AppCornerRadius)
                                         ) {
                                             Text("Update", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                                         }
@@ -2505,7 +2507,7 @@ fun DownloadsTab(
                                             ),
                                             modifier = Modifier.height(40.dp).widthIn(min = 75.dp),
                                             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 2.dp),
-                                            shape = RoundedCornerShape(14.dp)
+                                            shape = RoundedCornerShape(AppCornerRadius)
                                         ) {
                                             Text("Open", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                                         }
@@ -2517,7 +2519,7 @@ fun DownloadsTab(
                                             ),
                                             modifier = Modifier.height(40.dp).widthIn(min = 75.dp),
                                             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 2.dp),
-                                            shape = RoundedCornerShape(14.dp)
+                                            shape = RoundedCornerShape(AppCornerRadius)
                                         ) {
                                             Text("Install", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                                         }
@@ -2534,7 +2536,7 @@ fun DownloadsTab(
                                             colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF7F7F)),
                                             modifier = Modifier.height(40.dp).widthIn(min = 75.dp),
                                             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 2.dp),
-                                            shape = RoundedCornerShape(14.dp)
+                                            shape = RoundedCornerShape(AppCornerRadius)
                                         ) {
                                             Text("Update", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                                         }
@@ -2551,7 +2553,7 @@ fun DownloadsTab(
                                             ),
                                             modifier = Modifier.height(40.dp).widthIn(min = 75.dp),
                                             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 2.dp),
-                                            shape = RoundedCornerShape(14.dp)
+                                            shape = RoundedCornerShape(AppCornerRadius)
                                         ) {
                                             Text("Open", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                                         }
@@ -2566,7 +2568,7 @@ fun DownloadsTab(
                                             ),
                                             modifier = Modifier.height(40.dp).widthIn(min = 75.dp),
                                             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 2.dp),
-                                            shape = RoundedCornerShape(14.dp)
+                                            shape = RoundedCornerShape(AppCornerRadius)
                                         ) {
                                             Text("Install", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                                         }
@@ -2786,7 +2788,7 @@ fun AppDescriptionDialog(
                 modifier = Modifier
                     .fillMaxWidth(0.88f)
                     .fillMaxHeight(0.7f),
-                shape = RoundedCornerShape(20.dp),
+                shape = RoundedCornerShape(AppCornerRadius),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
             ) {
                 Column(modifier = Modifier.padding(20.dp).fillMaxHeight()) {
@@ -2801,9 +2803,9 @@ fun AppDescriptionDialog(
                             contentDescription = null,
                             modifier = Modifier
                                 .size(56.dp)
-                                .clip(RoundedCornerShape(12.dp))
+                                .clip(RoundedCornerShape(AppCornerRadius))
                                 .background(MaterialTheme.colorScheme.surfaceVariant)
-                                .border(1.dp, iconBorderColor, RoundedCornerShape(12.dp)),
+                                .border(1.dp, iconBorderColor, RoundedCornerShape(AppCornerRadius)),
                             contentScale = ContentScale.Crop
                         )
                         Spacer(modifier = Modifier.width(12.dp))
@@ -2937,7 +2939,7 @@ fun AppDescriptionDialog(
                                     MaterialTheme.colorScheme.onSurfaceVariant
                                 else Color.White
                             ),
-                            shape = RoundedCornerShape(14.dp)
+                            shape = RoundedCornerShape(AppCornerRadius)
                         ) {
                             // Downloading states: white text on dark gray in OLED, black text on light gray in light mode
                             val downloadingContentColor = if (dialogDarkMode) Color.White else Color.Black
@@ -2976,7 +2978,7 @@ fun AppDescriptionDialog(
                                     android.widget.Toast.makeText(ctx, "Settings copied to clipboard", android.widget.Toast.LENGTH_SHORT).show()
                                 },
                                 modifier = Modifier.fillMaxWidth().height(48.dp),
-                                shape = RoundedCornerShape(14.dp)
+                                shape = RoundedCornerShape(AppCornerRadius)
                             ) {
                                 Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
@@ -2993,7 +2995,7 @@ fun AppDescriptionDialog(
                                     } catch (_: Exception) { }
                                 },
                                 modifier = Modifier.fillMaxWidth().height(48.dp),
-                                shape = RoundedCornerShape(14.dp)
+                                shape = RoundedCornerShape(AppCornerRadius)
                             ) {
                                 Icon(Icons.Default.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
@@ -3015,7 +3017,7 @@ fun AppDescriptionDialog(
                                     ctx.startActivity(android.content.Intent.createChooser(shareIntent, "Share ${app.name}"))
                                 },
                                 modifier = Modifier.fillMaxWidth().height(48.dp),
-                                shape = RoundedCornerShape(14.dp)
+                                shape = RoundedCornerShape(AppCornerRadius)
                             ) {
                                 Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
@@ -3032,7 +3034,7 @@ fun AppDescriptionDialog(
                                     },
                                     modifier = Modifier.weight(1f).height(48.dp),
                                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-                                    shape = RoundedCornerShape(14.dp)
+                                    shape = RoundedCornerShape(AppCornerRadius)
                                 ) {
                                     Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(modifier = Modifier.width(4.dp))
@@ -3047,7 +3049,7 @@ fun AppDescriptionDialog(
                                     colors = ButtonDefaults.buttonColors(
                                         containerColor = if (hasUpdate) Color(0xFFFF7F7F) else MaterialTheme.colorScheme.primary
                                     ),
-                                    shape = RoundedCornerShape(14.dp)
+                                    shape = RoundedCornerShape(AppCornerRadius)
                                 ) {
                                     Icon(
                                         if (hasUpdate) Icons.Default.SystemUpdateAlt else Icons.Default.Refresh,
@@ -3083,7 +3085,7 @@ fun AppDescriptionDialog(
                                         else -> MaterialTheme.colorScheme.primary
                                     }
                                 ),
-                                shape = RoundedCornerShape(14.dp)
+                                shape = RoundedCornerShape(AppCornerRadius)
                             ) {
                                 Text(
                                     text = when {
@@ -3269,7 +3271,7 @@ fun SettingsTab(
             val currentUser by authViewModel.currentUser.collectAsState()
             Card(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(AppCornerRadius),
                 colors = CardDefaults.cardColors(containerColor = boxColor),
                 border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
             ) {
@@ -3288,9 +3290,9 @@ fun SettingsTab(
                     Box(
                         modifier = Modifier
                             .size(56.dp)
-                            .clip(RoundedCornerShape(16.dp))
+                            .clip(RoundedCornerShape(AppCornerRadius))
                             .background(MaterialTheme.colorScheme.primary)
-                            .border(1.dp, iconBorderColor, RoundedCornerShape(16.dp)),
+                            .border(1.dp, iconBorderColor, RoundedCornerShape(AppCornerRadius)),
                         contentAlignment = Alignment.Center
                     ) {
                         if (avatarModel != null) {
@@ -3322,7 +3324,7 @@ fun SettingsTab(
         item {
             Card(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(AppCornerRadius),
                 colors = CardDefaults.cardColors(containerColor = boxColor),
                 border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
             ) {
@@ -3421,7 +3423,7 @@ fun SettingsTab(
             val currentUser by authViewModel.currentUser.collectAsState()
             Card(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(AppCornerRadius),
                 colors = CardDefaults.cardColors(containerColor = boxColor),
                 border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
             ) {
@@ -3432,7 +3434,7 @@ fun SettingsTab(
                     // Sign Out
                     var showLogoutConfirm by remember { mutableStateOf(false) }
                     Row(
-                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { showLogoutConfirm = true }.padding(12.dp),
+                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(AppCornerRadius)).clickable { showLogoutConfirm = true }.padding(12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(Icons.Filled.Logout, contentDescription = "Sign Out", tint = MaterialTheme.colorScheme.onSurface)
@@ -3451,7 +3453,7 @@ fun SettingsTab(
                     // Reset Password
                     var showResetConfirm by remember { mutableStateOf(false) }
                     Row(
-                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { showResetConfirm = true }.padding(12.dp),
+                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(AppCornerRadius)).clickable { showResetConfirm = true }.padding(12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(Icons.Default.LockReset, contentDescription = "Reset Password", tint = MaterialTheme.colorScheme.onSurface)
@@ -3484,7 +3486,7 @@ fun SettingsTab(
                     }
 
                     Row(
-                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { showDeleteConfirm = true }.padding(12.dp),
+                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(AppCornerRadius)).clickable { showDeleteConfirm = true }.padding(12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(Icons.Default.DeleteForever, contentDescription = "Delete Account", tint = MaterialTheme.colorScheme.error)
@@ -3572,7 +3574,7 @@ fun SettingsTab(
                     // Clear Cache & Data
                     var showClearConfirm by remember { mutableStateOf(false) }
                     Row(
-                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { showClearConfirm = true }.padding(12.dp),
+                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(AppCornerRadius)).clickable { showClearConfirm = true }.padding(12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(Icons.Default.CleaningServices, contentDescription = "Clear Cache", tint = MaterialTheme.colorScheme.onSurface)
@@ -3593,7 +3595,7 @@ fun SettingsTab(
         item {
             Card(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(AppCornerRadius),
                 colors = CardDefaults.cardColors(containerColor = boxColor),
                 border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
             ) {
@@ -3615,7 +3617,7 @@ fun SettingsTab(
                         else -> "Update App"
                     }
                     Row(
-                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable {
+                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(AppCornerRadius)).clickable {
                             if (selfDownloadState is DownloadState.Downloaded) { viewModel.installDownloadedApp(context.packageName); return@clickable }
                             if (selfDownloadState is DownloadState.Progress || selfDownloadState is DownloadState.Completed) return@clickable
                             onShowToast("Checking for Updates...")
@@ -3639,7 +3641,7 @@ fun SettingsTab(
 
                     // Share App
                     Row(
-                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable {
+                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(AppCornerRadius)).clickable {
                             try {
                                 val shareText = "Check out App Store \u2014 A modern app store that syncs apps from Google Drive. Browse, download, install, and manage app updates, all in one convenient place.\n\nDownload: https://u2l.ai/AppStore"
                                 val shareIntent = android.content.Intent(android.content.Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(android.content.Intent.EXTRA_TEXT, shareText) }
@@ -3659,7 +3661,7 @@ fun SettingsTab(
                     // About App
                     var showAbout by remember { mutableStateOf(false) }
                     Row(
-                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { showAbout = true }.padding(12.dp),
+                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(AppCornerRadius)).clickable { showAbout = true }.padding(12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(Icons.Default.Info, contentDescription = "About", tint = MaterialTheme.colorScheme.onSurface)
@@ -3675,7 +3677,7 @@ fun SettingsTab(
                             title = {},
                             text = {
                                 Column(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                                    Image(painter = painterResource(id = R.drawable.app_store_icon), contentDescription = "App Store Icon", modifier = Modifier.size(56.dp).clip(RoundedCornerShape(12.dp)).border(1.dp, iconBorderColor, RoundedCornerShape(12.dp)), contentScale = ContentScale.Crop)
+                                    Image(painter = painterResource(id = R.drawable.app_store_icon), contentDescription = "App Store Icon", modifier = Modifier.size(56.dp).clip(RoundedCornerShape(AppCornerRadius)).border(1.dp, iconBorderColor, RoundedCornerShape(AppCornerRadius)), contentScale = ContentScale.Crop)
                                     Text("App Store", fontSize = 16.sp, fontWeight = FontWeight.Bold)
                                     Spacer(modifier = Modifier.height(4.dp))
                                     if (aboutDesc.isNotEmpty()) {
@@ -3734,7 +3736,7 @@ fun SettingsTab(
                     var developerName by remember { mutableStateOf("Contact Developer") }
                     LaunchedEffect(Unit) { viewModel.fetchContactMd { md -> val nameEntry = md.lines().firstOrNull { it.trim().removePrefix("- ").removePrefix("* ").lowercase().startsWith("name:") }; if (nameEntry != null) { val name = nameEntry.trim().removePrefix("- ").removePrefix("* ").split(":", limit = 2).getOrNull(1)?.trim(); if (!name.isNullOrEmpty()) developerName = name } } }
                     Row(
-                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable {
+                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(AppCornerRadius)).clickable {
                             if (contactEntries.isEmpty()) { viewModel.fetchContactMd { md -> val entries = mutableListOf<Pair<String, String>>(); for (line in md.lines()) { val trimmed = line.trim().removePrefix("- ").removePrefix("* "); if (trimmed.contains(":")) { val parts = trimmed.split(":", limit = 2); val label = parts[0].trim(); val value = parts[1].trim(); if (label.isNotEmpty() && value.isNotEmpty()) entries.add(label to value) } }; contactEntries = entries; showContact = true } } else { showContact = true }
                         }.padding(12.dp),
                         verticalAlignment = Alignment.CenterVertically
@@ -3793,7 +3795,7 @@ fun SettingsTab(
                                                 } catch (_: Exception) { }
                                             },
                                             modifier = Modifier.fillMaxWidth().height(44.dp),
-                                            shape = RoundedCornerShape(12.dp)
+                                            shape = RoundedCornerShape(AppCornerRadius)
                                         ) {
                                             contactIcon()
                                             Spacer(modifier = Modifier.width(8.dp))
@@ -3824,7 +3826,7 @@ fun InfoBox(title: String, desc: String, modifier: Modifier = Modifier) {
     Card(
         modifier = modifier,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(AppCornerRadius),
         border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
     ) {
         Column(
