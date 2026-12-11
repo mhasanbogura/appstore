@@ -97,6 +97,7 @@ import androidx.compose.foundation.text.ClickableText
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -388,7 +389,6 @@ fun PictureIconButton(
     enabled: Boolean = true,
     buttonSize: Dp = 44.dp,
     cornerRadius: Dp = 14.dp,
-    circular: Boolean = false,
     spinning: Boolean = false,
     content: @Composable (tint: Color) -> Unit
 ) {
@@ -406,18 +406,13 @@ fun PictureIconButton(
         animationSpec = tween(140),
         label = "pictureIconButtonBackground"
     )
-    val headerTint = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f)
+    val headerTint = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.8f)
     val tint = when {
         darkTheme && pressed -> PictureButtonDarkPressedTint
         darkTheme -> headerTint
         pressed -> PictureButtonLightPressedTint
         else -> headerTint
     }
-    val animatedCorner by animateDpAsState(
-        targetValue = if (circular) buttonSize / 2 else cornerRadius,
-        animationSpec = tween(220),
-        label = "pictureIconButtonCorner"
-    )
     val spin = rememberInfiniteTransition(label = "pictureIconSpin")
     val spinAngle by spin.animateFloat(
         initialValue = 0f,
@@ -429,7 +424,7 @@ fun PictureIconButton(
     Box(
         modifier = modifier
             .size(buttonSize)
-            .clip(RoundedCornerShape(animatedCorner))
+            .clip(RoundedCornerShape(cornerRadius))
             .background(containerColor)
             .alpha(if (enabled || spinning) 1f else 0.5f)
             .clickable(
@@ -1234,15 +1229,36 @@ fun StoreTab(
                             label = "header"
                         ) { current ->
                             Column {
-                                Text(
-                                    text = current.title,
-                                    fontSize = 22.sp,
-                                    lineHeight = 26.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onBackground,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                                BoxWithConstraints {
+                                    val textMeasurer = rememberTextMeasurer()
+                                    val availableWidth = constraints.maxWidth
+                                    val fittedFontSize = remember(current.title, availableWidth) {
+                                        var candidate = 22f
+                                        while (candidate > 13f) {
+                                            val layout = textMeasurer.measure(
+                                                text = AnnotatedString(current.title),
+                                                style = TextStyle(
+                                                    fontSize = candidate.sp,
+                                                    fontWeight = FontWeight.Bold
+                                                ),
+                                                maxLines = 1,
+                                                softWrap = false
+                                            )
+                                            if (layout.size.width <= availableWidth) break
+                                            candidate -= 0.5f
+                                        }
+                                        candidate.sp
+                                    }
+                                    Text(
+                                        text = current.title,
+                                        fontSize = fittedFontSize,
+                                        lineHeight = fittedFontSize * 1.18f,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onBackground,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                                 Text(
                                     text = current.subtitle,
                                     fontSize = 12.sp,
@@ -1260,7 +1276,6 @@ fun StoreTab(
                 PictureIconButton(
                     onClick = onSyncClick,
                     enabled = !isSyncing,
-                    circular = isSyncing,
                     spinning = isSyncing
                 ) { tint ->
                     Icon(
@@ -1759,7 +1774,7 @@ fun UpdatesTab(
                     text = "Check for updates", 
                     fontSize = 12.sp, 
                     fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f),
+                    color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.8f),
                     maxLines = 1,
                     softWrap = false
                 )
@@ -1817,7 +1832,7 @@ fun UpdatesTab(
                         )
                         if (appsWithUpdates.size > 1) {
                             val isAnyUpdating = appsWithUpdates.any { downloadStates[it.packageName] !is DownloadState.Idle && downloadStates[it.packageName] != null }
-                            val headerActionColor = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f)
+                            val headerActionColor = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.8f)
                             TextButton(
                                 onClick = if (isAnyUpdating) onCancelAll else onUpdateAll,
                                 colors = ButtonDefaults.textButtonColors(contentColor = headerActionColor)
@@ -2234,7 +2249,7 @@ fun DownloadsTab(
                     )
                 }
                 if (downloadedFiles.isNotEmpty()) {
-                    val headerActionColor = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f)
+                    val headerActionColor = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.8f)
                     TextButton(
                         onClick = {
                             viewModel.deleteAllDownloads(onDone = { refreshTrigger++ })
