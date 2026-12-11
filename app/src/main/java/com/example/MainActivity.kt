@@ -389,7 +389,7 @@ fun PictureIconButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     buttonSize: Dp = 44.dp,
-    cornerRadius: Dp = 14.dp,
+    cornerRadius: Dp = AppCornerRadius,
     spinning: Boolean = false,
     content: @Composable (tint: Color) -> Unit
 ) {
