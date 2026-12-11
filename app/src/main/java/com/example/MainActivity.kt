@@ -406,7 +406,7 @@ fun PictureIconButton(
         animationSpec = tween(140),
         label = "pictureIconButtonBackground"
     )
-    val headerTint = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.8f)
+    val headerTint = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f)
     val tint = when {
         darkTheme && pressed -> PictureButtonDarkPressedTint
         darkTheme -> headerTint
@@ -1779,7 +1779,7 @@ fun UpdatesTab(
                     text = "Check for updates", 
                     fontSize = 12.sp, 
                     fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.8f),
+                    color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f),
                     maxLines = 1,
                     softWrap = false
                 )
@@ -1832,12 +1832,12 @@ fun UpdatesTab(
                             text = "Available updates",
                             fontSize = 16.sp,
                             fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.8f),
+                            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f),
                             modifier = Modifier.padding(vertical = 4.dp)
                         )
                         if (appsWithUpdates.size > 1) {
                             val isAnyUpdating = appsWithUpdates.any { downloadStates[it.packageName] !is DownloadState.Idle && downloadStates[it.packageName] != null }
-                            val headerActionColor = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.8f)
+                            val headerActionColor = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f)
                             TextButton(
                                 onClick = if (isAnyUpdating) onCancelAll else onUpdateAll,
                                 colors = ButtonDefaults.textButtonColors(contentColor = headerActionColor)
@@ -2254,7 +2254,7 @@ fun DownloadsTab(
                     )
                 }
                 if (downloadedFiles.isNotEmpty()) {
-                    val headerActionColor = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.8f)
+                    val headerActionColor = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f)
                     TextButton(
                         onClick = {
                             viewModel.deleteAllDownloads(onDone = { refreshTrigger++ })
@@ -2450,6 +2450,8 @@ fun DownloadsTab(
                                     Icon(Icons.Default.Delete, contentDescription = "Delete", modifier = Modifier.size(25.dp), tint = MaterialTheme.colorScheme.error)
                                 }
                             }
+
+                            Spacer(modifier = Modifier.width(8.dp))
 
                             when (state) {
                                 is DownloadState.Progress -> {
