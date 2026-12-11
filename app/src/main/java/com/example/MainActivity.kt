@@ -413,13 +413,18 @@ fun PictureIconButton(
         pressed -> PictureButtonLightPressedTint
         else -> headerTint
     }
-    val spin = rememberInfiniteTransition(label = "pictureIconSpin")
-    val spinAngle by spin.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(tween(900, easing = LinearEasing)),
-        label = "pictureIconSpinAngle"
-    )
+    val spinAngle = if (spinning) {
+        val spin = rememberInfiniteTransition(label = "pictureIconSpin")
+        val angle by spin.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(tween(900, easing = LinearEasing)),
+            label = "pictureIconSpinAngle"
+        )
+        angle
+    } else {
+        0f
+    }
 
     Box(
         modifier = modifier
