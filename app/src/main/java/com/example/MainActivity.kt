@@ -2427,7 +2427,7 @@ fun DownloadsTab(
                             }
                         }
 
-                        Spacer(modifier = Modifier.width(8.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
 
                         val state = downloadStates[info.packageName]
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -2453,7 +2453,7 @@ fun DownloadsTab(
                                 }
                             }
 
-                            Spacer(modifier = Modifier.width(8.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
 
                             when (state) {
                                 is DownloadState.Progress -> {
@@ -2811,6 +2811,16 @@ fun AppDescriptionDialog(
                         Spacer(modifier = Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(app.name, fontSize = 16.sp, fontWeight = FontWeight.Bold, lineHeight = 18.sp)
+                            if (app.platform != "Windows" && app.packageName.isNotBlank()) {
+                                Text(
+                                    text = app.packageName,
+                                    fontSize = 11.sp,
+                                    lineHeight = 13.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                             Text(
                                 if (hasUpdate) "v${installedVerName} → v${app.versionName}"
                                 else "v${app.versionName}",
