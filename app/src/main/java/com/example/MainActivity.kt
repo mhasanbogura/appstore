@@ -447,6 +447,64 @@ fun PictureIconButton(
     }
 }
 
+/**
+ * Confirmation popup that uses the app theme colors and compact spacing,
+ * so every Account row shows the same popup in light and OLED themes.
+ */
+@Composable
+fun ThemedConfirmDialog(
+    title: String,
+    message: String,
+    confirmText: String,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+    confirmColor: Color = MaterialTheme.colorScheme.primary
+) {
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            shape = RoundedCornerShape(AppCornerRadius),
+            color = MaterialTheme.colorScheme.surface,
+            border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)),
+            shadowElevation = 6.dp
+        ) {
+            Column(modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 8.dp)) {
+                Text(
+                    title,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    message,
+                    fontSize = 14.sp,
+                    lineHeight = 20.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TextButton(
+                        onClick = onDismiss,
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 2.dp)
+                    ) {
+                        Text("Cancel", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    TextButton(
+                        onClick = onConfirm,
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 2.dp)
+                    ) {
+                        Text(confirmText, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = confirmColor)
+                    }
+                }
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun AppStoreApp(viewModel: StoreViewModel, authViewModel: AuthViewModel, selectedTab: Int = 0, onTabSelected: (Int) -> Unit = {}, darkMode: Boolean = true, showSelfUpdateDialog: Boolean = false, onShowSelfUpdateDialogChange: (Boolean) -> Unit = {}, openUpdatePackage: String? = null, openUpdateApkPath: String? = null, onOpenUpdateHandled: () -> Unit = {}) {
@@ -733,10 +791,10 @@ fun AppStoreApp(viewModel: StoreViewModel, authViewModel: AuthViewModel, selecte
                 Row(
                     modifier = Modifier
                         .windowInsetsPadding(WindowInsets.navigationBars)
-                        .padding(bottom = 8.dp)
+                        .padding(bottom = 4.dp)
                         .fillMaxWidth()
                         .background(MaterialTheme.colorScheme.background)
-                        .padding(top = 6.dp),
+                        .padding(top = 2.dp),
                     horizontalArrangement = Arrangement.SpaceEvenly,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -1000,14 +1058,14 @@ private fun RowScope.NavBarItem(
     )
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+        verticalArrangement = Arrangement.spacedBy(1.dp),
         modifier = Modifier
             .weight(1f)
-            .padding(horizontal = 4.dp)
+            .padding(horizontal = 3.dp)
             .clip(RoundedCornerShape(AppCornerRadius))
             .background(boxColor)
             .clickable { onClick() }
-            .padding(vertical = 8.dp)
+            .padding(vertical = 5.dp)
     ) {
         BadgedBox(badge = {
             if (badgeCount > 0) {
@@ -1284,10 +1342,12 @@ fun StoreTab(
                     enabled = !isSyncing,
                     spinning = isSyncing
                 ) { tint ->
+                    // Same icon style as the "Refreshing..." pill while it spins:
+                    // one circular arrow in the theme primary color. Idle stays gray.
                     Icon(
-                        if (isSyncing) Icons.Default.Sync else Icons.Default.Refresh,
+                        Icons.Default.Refresh,
                         contentDescription = "Refresh",
-                        tint = tint
+                        tint = if (isSyncing) MaterialTheme.colorScheme.primary else tint
                     )
                 }
                 Spacer(modifier = Modifier.width(6.dp))
@@ -2996,42 +3056,49 @@ fun AppDescriptionDialog(
                             }
                             Spacer(modifier = Modifier.height(8.dp))
                         }
-                        if (firstLinkUrl != null) {
-                            OutlinedButton(
-                                onClick = {
-                                    try {
-                                        val intent = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(firstLinkUrl))
-                                        ctx.startActivity(intent)
-                                    } catch (_: Exception) { }
-                                },
-                                modifier = Modifier.fillMaxWidth().height(48.dp),
-                                shape = RoundedCornerShape(AppCornerRadius)
-                            ) {
-                                Icon(Icons.Default.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text("Open Link", fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                            }
-                            Spacer(modifier = Modifier.height(8.dp))
-                        }
-                        if (app.driveFileId.isNotEmpty()) {
-                            OutlinedButton(
-                                onClick = {
-                                    onDismiss()
-                                    val overview = descText.lines().dropWhile { !it.trim().startsWith("## Overview") }.drop(1).takeWhile { !it.trim().startsWith("## ") }.joinToString(" ").trim().replace("**", "").replace("* ", "").replace("- ", "")
-                                    val dlLink = if (app.driveFileId.startsWith("manifest_")) app.downloadUrl else "https://drive.google.com/uc?export=download&id=${app.driveFileId}"
-                                    val shareText = "Check out ${app.name} — ${overview.take(200)}\n\nDownload: $dlLink"
-                                    val shareIntent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
-                                        type = "text/plain"
-                                        putExtra(android.content.Intent.EXTRA_TEXT, shareText)
+                        // Split row, same as Uninstall / Reinstall: Share App on the
+                        // left, Open Link on the right.
+                        if (firstLinkUrl != null || app.driveFileId.isNotEmpty()) {
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                if (app.driveFileId.isNotEmpty()) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            onDismiss()
+                                            val overview = descText.lines().dropWhile { !it.trim().startsWith("## Overview") }.drop(1).takeWhile { !it.trim().startsWith("## ") }.joinToString(" ").trim().replace("**", "").replace("* ", "").replace("- ", "")
+                                            val dlLink = if (app.driveFileId.startsWith("manifest_")) app.downloadUrl else "https://drive.google.com/uc?export=download&id=${app.driveFileId}"
+                                            val shareText = "Check out ${app.name} — ${overview.take(200)}\n\nDownload: $dlLink"
+                                            val shareIntent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                                                type = "text/plain"
+                                                putExtra(android.content.Intent.EXTRA_TEXT, shareText)
+                                            }
+                                            ctx.startActivity(android.content.Intent.createChooser(shareIntent, "Share ${app.name}"))
+                                        },
+                                        modifier = Modifier.weight(1f).height(48.dp),
+                                        contentPadding = PaddingValues(horizontal = 8.dp),
+                                        shape = RoundedCornerShape(AppCornerRadius)
+                                    ) {
+                                        Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text("Share App", fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1)
                                     }
-                                    ctx.startActivity(android.content.Intent.createChooser(shareIntent, "Share ${app.name}"))
-                                },
-                                modifier = Modifier.fillMaxWidth().height(48.dp),
-                                shape = RoundedCornerShape(AppCornerRadius)
-                            ) {
-                                Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text("Share App", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                }
+                                if (firstLinkUrl != null) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            try {
+                                                val intent = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(firstLinkUrl))
+                                                ctx.startActivity(intent)
+                                            } catch (_: Exception) { }
+                                        },
+                                        modifier = Modifier.weight(1f).height(48.dp),
+                                        contentPadding = PaddingValues(horizontal = 8.dp),
+                                        shape = RoundedCornerShape(AppCornerRadius)
+                                    ) {
+                                        Icon(Icons.Default.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text("Open Link", fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1)
+                                    }
+                                }
                             }
                             Spacer(modifier = Modifier.height(8.dp))
                         }
@@ -3453,9 +3520,13 @@ fun SettingsTab(
                         Icon(Icons.Default.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     if (showLogoutConfirm) {
-                        LaunchedEffect(showLogoutConfirm) {
-                            android.app.AlertDialog.Builder(context).setTitle("Sign out").setMessage("Are you sure you want to sign out?").setPositiveButton("Sign out") { _, _ -> showLogoutConfirm = false; authViewModel.signOut() }.setNegativeButton("Cancel") { _, _ -> showLogoutConfirm = false }.setOnDismissListener { showLogoutConfirm = false }.show()
-                        }
+                        ThemedConfirmDialog(
+                            title = "Sign out",
+                            message = "Are you sure you want to sign out?",
+                            confirmText = "Sign out",
+                            onConfirm = { showLogoutConfirm = false; authViewModel.signOut() },
+                            onDismiss = { showLogoutConfirm = false }
+                        )
                     }
 
                     HorizontalDivider(modifier = Modifier.padding(horizontal = 12.dp), color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
@@ -3472,10 +3543,20 @@ fun SettingsTab(
                         Icon(Icons.Default.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     if (showResetConfirm) {
-                        LaunchedEffect(showResetConfirm) {
-                            val email = currentUser?.email ?: ""
-                            android.app.AlertDialog.Builder(context).setTitle("Reset Password").setMessage("Send a password reset link to $email?").setPositiveButton("Send") { _, _ -> showResetConfirm = false; if (email.isNotEmpty()) { authViewModel.sendResetEmail(email); Toast.makeText(context, "Reset link sent to $email", Toast.LENGTH_SHORT).show() } }.setNegativeButton("Cancel") { _, _ -> showResetConfirm = false }.setOnDismissListener { showResetConfirm = false }.show()
-                        }
+                        ThemedConfirmDialog(
+                            title = "Reset Password",
+                            message = "Send a password reset link to ${currentUser?.email ?: ""}?",
+                            confirmText = "Send",
+                            onConfirm = {
+                                showResetConfirm = false
+                                val email = currentUser?.email ?: ""
+                                if (email.isNotEmpty()) {
+                                    authViewModel.sendResetEmail(email)
+                                    Toast.makeText(context, "Reset link sent to $email", Toast.LENGTH_SHORT).show()
+                                }
+                            },
+                            onDismiss = { showResetConfirm = false }
+                        )
                     }
 
                     HorizontalDivider(modifier = Modifier.padding(horizontal = 12.dp), color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
@@ -3506,16 +3587,13 @@ fun SettingsTab(
                     }
 
                     if (showDeleteConfirm) {
-                        AlertDialog(
-                            onDismissRequest = { showDeleteConfirm = false },
-                            title = { Text("Delete Account") },
-                            text = { Text("This will permanently delete your account and all saved data. This action cannot be undone.") },
-                            confirmButton = {
-                                TextButton(onClick = { showDeleteConfirm = false; authViewModel.deleteAccount() }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
-                            },
-                            dismissButton = {
-                                TextButton(onClick = { showDeleteConfirm = false }) { Text("Cancel") }
-                            }
+                        ThemedConfirmDialog(
+                            title = "Delete Account",
+                            message = "This will permanently delete your account and all saved data. This action cannot be undone.",
+                            confirmText = "Delete",
+                            confirmColor = MaterialTheme.colorScheme.error,
+                            onConfirm = { showDeleteConfirm = false; authViewModel.deleteAccount() },
+                            onDismiss = { showDeleteConfirm = false }
                         )
                     }
 
@@ -3593,9 +3671,25 @@ fun SettingsTab(
                         Icon(Icons.Default.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     if (showClearConfirm) {
-                        LaunchedEffect(showClearConfirm) {
-                            android.app.AlertDialog.Builder(context).setTitle("Clear Cache & Data").setMessage("This will delete all downloaded apps, clear cached data and app database. The app will re-sync from Drive on next launch.").setPositiveButton("Clear") { _, _ -> showClearConfirm = false; viewModel.clearAppCache(); Toast.makeText(context, "Cache cleared. Restarting...", Toast.LENGTH_SHORT).show(); android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ val intent = context.packageManager.getLaunchIntentForPackage(context.packageName); if (intent != null) { intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_CLEAR_TASK); context.startActivity(intent) }; Runtime.getRuntime().exit(0) }, 500) }.setNegativeButton("Cancel", null).show()
-                        }
+                        ThemedConfirmDialog(
+                            title = "Clear Cache & Data",
+                            message = "This will delete all downloaded apps, clear cached data and app database. The app will re-sync from Drive on next launch.",
+                            confirmText = "Clear",
+                            onConfirm = {
+                                showClearConfirm = false
+                                viewModel.clearAppCache()
+                                Toast.makeText(context, "Cache cleared. Restarting...", Toast.LENGTH_SHORT).show()
+                                android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                                    val intent = context.packageManager.getLaunchIntentForPackage(context.packageName)
+                                    if (intent != null) {
+                                        intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_CLEAR_TASK)
+                                        context.startActivity(intent)
+                                    }
+                                    Runtime.getRuntime().exit(0)
+                                }, 500)
+                            },
+                            onDismiss = { showClearConfirm = false }
+                        )
                     }
                 }
             }
