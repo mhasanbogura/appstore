@@ -1832,7 +1832,7 @@ fun UpdatesTab(
                             text = "Available updates",
                             fontSize = 16.sp,
                             fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary,
+                            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.8f),
                             modifier = Modifier.padding(vertical = 4.dp)
                         )
                         if (appsWithUpdates.size > 1) {
@@ -2088,7 +2088,7 @@ fun UpdatesTab(
                             Spacer(modifier = Modifier.width(4.dp))
                             PictureIconButton(
                                 onClick = { onUninstall(app.packageName) },
-                                buttonSize = 44.dp
+                                buttonSize = 40.dp
                             ) { _ ->
                                 Icon(
                                     Icons.Default.Delete,
@@ -2445,7 +2445,7 @@ fun DownloadsTab(
                                         viewModel.deleteDownloadedFile(info.packageName)
                                         refreshTrigger++
                                     },
-                                    buttonSize = 44.dp
+                                    buttonSize = 40.dp
                                 ) { _ ->
                                     Icon(Icons.Default.Delete, contentDescription = "Delete", modifier = Modifier.size(25.dp), tint = MaterialTheme.colorScheme.error)
                                 }
