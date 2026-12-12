@@ -505,6 +505,9 @@ fun ThemedConfirmDialog(
     }
 }
 
+/** Minimum gap between two automatic store refreshes (10 minutes). */
+private const val AUTO_REFRESH_INTERVAL_MS = 10 * 60 * 1000L
+
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun AppStoreApp(viewModel: StoreViewModel, authViewModel: AuthViewModel, selectedTab: Int = 0, onTabSelected: (Int) -> Unit = {}, darkMode: Boolean = true, showSelfUpdateDialog: Boolean = false, onShowSelfUpdateDialogChange: (Boolean) -> Unit = {}, openUpdatePackage: String? = null, openUpdateApkPath: String? = null, onOpenUpdateHandled: () -> Unit = {}) {
@@ -538,7 +541,13 @@ fun AppStoreApp(viewModel: StoreViewModel, authViewModel: AuthViewModel, selecte
     val effectiveDark = if (useDeviceThemeState) isSystemInDarkTheme() else isDarkModeState
     val iconBorderColor = appIconBorderColor()
 
+    // A page change refreshes the store only when the last refresh (app open,
+    // pull-to-refresh, the refresh button or a previous page change) is 10
+    // minutes old. Refreshing on every page change hit the Drive rate limit.
+    var lastRefreshAt by remember { mutableStateOf(System.currentTimeMillis()) }
+
     fun refreshWithSelfUpdateCheck() {
+        lastRefreshAt = System.currentTimeMillis()
         // Refresh the Gmail avatar along with the store (pull-to-refresh / tab switch).
         authViewModel.refreshUserProfile()
         // Check for a self-update FIRST with a fresh DB read (never the possibly-stale
@@ -581,9 +590,14 @@ fun AppStoreApp(viewModel: StoreViewModel, authViewModel: AuthViewModel, selecte
         }
     }
 
-    // Auto-refresh when switching to Store pages (Android or Windows) or Manage Apps
+    // Auto-refresh when switching to Store pages (Android or Windows) or Manage
+    // Apps, but at most once every 10 minutes since the last refresh.
     LaunchedEffect(selectedTab) {
-        if (selectedTab == 0 || selectedTab == 1 || selectedTab == 2) refreshWithSelfUpdateCheck()
+        if (selectedTab == 0 || selectedTab == 1 || selectedTab == 2 || selectedTab == 3) {
+            if (System.currentTimeMillis() - lastRefreshAt >= AUTO_REFRESH_INTERVAL_MS) {
+                refreshWithSelfUpdateCheck()
+            }
+        }
     }
 
     val androidApps = remember(allApps) { allApps.filter { it.platform == "Android" && it.packageName != "com.mahmuduls.appstore" } }
@@ -1171,7 +1185,7 @@ fun RefreshPillBox(
                         Icon(
                             Icons.Default.Refresh,
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
+                            tint = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.size(16.dp).rotate(angle)
                         )
                         Spacer(modifier = Modifier.width(8.dp))
@@ -1228,10 +1242,12 @@ fun StoreTab(
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
             // App header: Meter Manager-style rotating greeting, user name and app name
+            // Top 20dp matches TabHeader on the other pages, so the title starts at
+            // the same height below the status bar everywhere.
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                    .padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
@@ -1347,7 +1363,7 @@ fun StoreTab(
                     Icon(
                         Icons.Default.Refresh,
                         contentDescription = "Refresh",
-                        tint = if (isSyncing) MaterialTheme.colorScheme.primary else tint
+                        tint = tint
                     )
                 }
                 Spacer(modifier = Modifier.width(6.dp))
@@ -1783,6 +1799,44 @@ fun AppCard(
     )
 }
 
+/**
+ * Page header shared by Manage Apps, Downloads and Settings, so the title size,
+ * the subtitle and the spacing below the status bar are the same on every page.
+ */
+@Composable
+fun TabHeader(
+    title: String,
+    subtitle: String,
+    modifier: Modifier = Modifier,
+    action: @Composable () -> Unit = {}
+) {
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.Top
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                fontSize = 22.sp,
+                lineHeight = 26.sp,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onBackground
+            )
+            Text(
+                text = subtitle,
+                fontSize = 12.sp,
+                lineHeight = 16.sp,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        // Centered against the title block, so the header text still starts at
+        // the same height whether a page has an action button or not.
+        Box(modifier = Modifier.align(Alignment.CenterVertically)) { action() }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun UpdatesTab(
@@ -1812,41 +1866,26 @@ fun UpdatesTab(
             .fillMaxSize()
             .padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 0.dp)
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.Bottom
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "Manage Apps", 
-                    fontSize = 22.sp,
-                    lineHeight = 26.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onBackground
-                )
-                Text(
-                    text = "${appsWithUpdates.size} update${if (appsWithUpdates.size != 1) "s" else ""} available • ${installedStoreApps.size} installed",
-                    fontSize = 10.sp,
-                    lineHeight = 14.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+        TabHeader(
+            title = "Manage Apps",
+            subtitle = "${installedStoreApps.size} installed",
+            action = {
+                TextButton(
+                    onClick = onCheckUpdates,
+                    contentPadding = PaddingValues(horizontal = 8.dp),
+                    modifier = Modifier.wrapContentSize()
+                ) {
+                    Text(
+                        text = "Check for updates", 
+                        fontSize = 12.sp, 
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f),
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
             }
-            TextButton(
-                onClick = onCheckUpdates,
-                contentPadding = PaddingValues(horizontal = 8.dp),
-                modifier = Modifier.wrapContentSize()
-            ) {
-                Text(
-                    text = "Check for updates", 
-                    fontSize = 12.sp, 
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f),
-                    maxLines = 1,
-                    softWrap = false
-                )
-            }
-        }
+        )
 
         Spacer(modifier = Modifier.height(16.dp))
 
@@ -1891,7 +1930,7 @@ fun UpdatesTab(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Available updates",
+                            text = "Available updates (${appsWithUpdates.size})",
                             fontSize = 16.sp,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f),
@@ -2297,38 +2336,29 @@ fun DownloadsTab(
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 0.dp),
+            .padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 0.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column {
-                    Text(text = "Downloads", fontSize = 22.sp, lineHeight = 26.sp, fontWeight = FontWeight.Bold)
-                    Text(
-                        text = "${downloadedFiles.size} APK${if (downloadedFiles.size != 1) "s" else ""} downloaded",
-                        fontSize = 10.sp,
-                        lineHeight = 14.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                if (downloadedFiles.isNotEmpty()) {
-                    val headerActionColor = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f)
-                    TextButton(
-                        onClick = {
-                            viewModel.deleteAllDownloads(onDone = { refreshTrigger++ })
-                        },
-                        colors = ButtonDefaults.textButtonColors(contentColor = headerActionColor)
-                    ) {
-                        Icon(Icons.Default.Delete, contentDescription = "Delete all", modifier = Modifier.size(18.dp), tint = headerActionColor)
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("Delete all", fontSize = 13.sp, color = headerActionColor)
+            TabHeader(
+                title = "Downloads",
+                subtitle = "${downloadedFiles.size} APK${if (downloadedFiles.size != 1) "s" else ""} downloaded",
+                action = {
+                    if (downloadedFiles.isNotEmpty()) {
+                        val headerActionColor = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f)
+                        TextButton(
+                            onClick = {
+                                viewModel.deleteAllDownloads(onDone = { refreshTrigger++ })
+                            },
+                            colors = ButtonDefaults.textButtonColors(contentColor = headerActionColor)
+                        ) {
+                            Icon(Icons.Default.Delete, contentDescription = "Delete all", modifier = Modifier.size(18.dp), tint = headerActionColor)
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Delete all", fontSize = 13.sp, color = headerActionColor)
+                        }
                     }
                 }
-            }
+            )
             Spacer(modifier = Modifier.height(12.dp))
         }
 
@@ -3331,16 +3361,15 @@ fun SettingsTab(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 0.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 0.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         // Header
         item {
-            Column(modifier = Modifier.padding(4.dp)) {
-                Text("Settings", fontSize = 22.sp, lineHeight = 26.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground)
-                Spacer(modifier = Modifier.height(4.dp))
-                Text("Manage your account, profile, app preferences, and theme.", fontSize = 10.sp, lineHeight = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
+            TabHeader(
+                title = "Settings",
+                subtitle = "Manage your account, preferences & theme."
+            )
         }
 
         // Avatar Card
