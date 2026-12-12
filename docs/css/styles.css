@@ -9,7 +9,7 @@
   --border: rgba(0, 0, 0, 0.12);
   --shadow: 0 2px 10px rgba(0, 0, 0, 0.10);
   --radius: 16px;
-  --topbar-h: 60px;
+  --topbar-h: 76px;
 }
 [data-theme="dark"] {
   --bg: #121212;
@@ -48,7 +48,7 @@ body {
   position: sticky; top: 0; z-index: 40;
   min-height: var(--topbar-h);
   display: flex; align-items: center; gap: 4px;
-  padding: 12px 16px;
+  padding: 20px 16px 12px;
   background: var(--bg);
   color: var(--text);
 }
@@ -69,6 +69,8 @@ body {
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .topbar .icon-btn { color: var(--primary); }
+/* Refresh keeps the normal icon colour while it spins (same as the app). */
+#btnRefresh { color: var(--text); }
 /* display: flex would otherwise beat the [hidden] attribute. */
 .topbar[hidden] { display: none; }
 .icon-btn {
@@ -111,7 +113,8 @@ body {
   background: var(--surface); border: 1px solid var(--border);
   box-shadow: var(--shadow); font-size: 13px; font-weight: 600; width: fit-content;
 }
-.pull-dot { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--primary); border-top-color: transparent; animation: spin 1s linear infinite; }
+/* Pill spinner uses the pill text colour, like the app's Refreshing pill. */
+.pull-dot { width: 14px; height: 14px; border-radius: 50%; border: 2px solid currentColor; border-top-color: transparent; animation: spin 1s linear infinite; }
 
 .app-list { display: flex; flex-direction: column; gap: 10px; }
 .app-card {
@@ -137,7 +140,8 @@ body {
 /* ---------- settings ---------- */
 .page-head { display: flex; align-items: center; gap: 12px; padding: 4px 0 12px; }
 .page-head .back-btn { background: var(--surface); border: 1px solid var(--border); }
-.page-head h2 { font-size: 26px; line-height: 32px; font-weight: 700; margin: 0; }
+/* Same title size as the Home header (22px bold), like the app's TabHeader. */
+.page-head h2 { font-size: 22px; line-height: 26px; font-weight: 700; margin: 0; }
 .page-sub { font-size: 12px; line-height: 16px; font-weight: 500; color: var(--text-2); margin-top: 2px; }
 .settings-wrap { display: flex; flex-direction: column; gap: 10px; padding-top: 16px; }
 .card {
