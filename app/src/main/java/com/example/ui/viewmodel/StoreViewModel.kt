@@ -327,6 +327,41 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
 
     private val activeDownloadJobs = mutableMapOf<String, Job>()
     private val activeCalls = java.util.concurrent.ConcurrentHashMap<String, okhttp3.Call>()
+
+    // The installer can return to the app before PackageManager reports the new
+    // version. Watch the system package broadcasts so the update list drops an app
+    // the moment its install finishes, without a full data refresh.
+    private val packageChangeReceiver = object : android.content.BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: android.content.Intent?) {
+            Log.d("StoreViewModel", "Package change ${intent?.action}, rescanning installed apps")
+            refreshInstalledPackages()
+        }
+    }
+
+    private fun registerPackageChangeReceiver() {
+        try {
+            val filter = android.content.IntentFilter().apply {
+                addAction(android.content.Intent.ACTION_PACKAGE_ADDED)
+                addAction(android.content.Intent.ACTION_PACKAGE_REPLACED)
+                addAction(android.content.Intent.ACTION_PACKAGE_REMOVED)
+                addAction(android.content.Intent.ACTION_PACKAGE_CHANGED)
+                addDataScheme("package")
+            }
+            androidx.core.content.ContextCompat.registerReceiver(
+                getApplication(), packageChangeReceiver, filter,
+                androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED
+            )
+        } catch (e: Exception) {
+            Log.e("StoreViewModel", "Package change receiver registration failed", e)
+        }
+    }
+
+    override fun onCleared() {
+        try {
+            getApplication<Application>().unregisterReceiver(packageChangeReceiver)
+        } catch (_: Exception) { }
+        super.onCleared()
+    }
     private val notifiedUpdates = mutableSetOf<String>()
 
     private val _totalUsers = MutableStateFlow<Int?>(appStorePrefs.getInt("total_users", -1).takeIf { it >= 0 })
@@ -346,6 +381,7 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
         _autoUpdateCheck.value = _autoDownloadUpdates.value
         prefs.edit().putBoolean("auto_update_check", _autoDownloadUpdates.value).apply()
         NotificationHelper.init(application)
+        registerPackageChangeReceiver()
         refreshInstalledPackages()
         if (_autoDeleteDownloads.value) cleanupOldDownloads()
         fetchTotalUsers()
@@ -411,7 +447,9 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
         val newVersionName = allApps.value.firstOrNull { it.packageName == packageName }?.versionName ?: ""
 
         _installedPackages.update { it + (packageName to newVersionCode) }
-        if (patchVersion.isNotEmpty()) {
+        // Always store the patch version, also an empty one: a stale value kept
+        // from an older install made a finished update stay in "Available updates".
+        run {
             val prefs = getApplication<Application>().getSharedPreferences("drive_store_prefs", android.content.Context.MODE_PRIVATE)
             val json = prefs.getString("installed_patch_versions", "{}") ?: "{}"
             try {
@@ -473,6 +511,18 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
                 _installedPackages.value = packages
                 Log.d("StoreViewModel", "Discovered ${packages.size} installed packages.")
                 checkPendingInstall()
+            }
+        }
+    }
+
+    // Read the installed packages again a few times after an install starts. The
+    // installer can come back before the new version is visible, and this makes
+    // sure a finished update leaves the "Available updates" list on its own.
+    private fun scheduleInstalledRescan() {
+        viewModelScope.launch {
+            for (wait in listOf(1500L, 4000L, 8000L, 15000L)) {
+                delay(wait)
+                refreshInstalledPackages()
             }
         }
     }
@@ -977,6 +1027,7 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
                     setDataAndType(apkUri, "application/vnd.android.package-archive")
                     flags = android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
                 }
+                scheduleInstalledRescan()
                 context.startActivity(intent)
             } catch (e: Exception) {
                 Log.e("StoreViewModel", "Failed to start installation", e)
