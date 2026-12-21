@@ -15,6 +15,7 @@ object NotificationHelper {
     private const val CHANNEL_DOWNLOADS_ID = "app_store_downloads"
     private const val PREFS = "drive_store_prefs"
     private const val KEY_UPDATE_IDS = "update_notification_ids"
+    private const val KEY_READY_IDS = "ready_notification_ids"
 
     fun init(context: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -91,7 +92,33 @@ object NotificationHelper {
             prefs.getStringSet(KEY_UPDATE_IDS, emptySet())?.forEach { id ->
                 id.toIntOrNull()?.let { manager.cancel(it) }
             }
-            prefs.edit().remove(KEY_UPDATE_IDS).apply()
+            prefs.edit().remove(KEY_UPDATE_IDS).remove(KEY_READY_IDS).apply()
+        } catch (_: Exception) { }
+    }
+
+    /** Removes every "update downloaded / ready to install" notification. */
+    fun cancelAllReadyNotifications(context: Context) {
+        try {
+            val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val manager = NotificationManagerCompat.from(context)
+            val readyIds = prefs.getStringSet(KEY_READY_IDS, emptySet())?.toSet() ?: emptySet()
+            readyIds.forEach { id -> id.toIntOrNull()?.let { manager.cancel(it) } }
+            val updateIds = prefs.getStringSet(KEY_UPDATE_IDS, emptySet())?.toMutableSet()
+            updateIds?.removeAll(readyIds)
+            val editor = prefs.edit().remove(KEY_READY_IDS)
+            if (updateIds != null) editor.putStringSet(KEY_UPDATE_IDS, updateIds)
+            editor.apply()
+        } catch (_: Exception) { }
+    }
+
+    private fun rememberReadyNotification(context: Context, notifId: Int) {
+        rememberUpdateNotification(context, notifId)
+        try {
+            val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val ids = prefs.getStringSet(KEY_READY_IDS, emptySet())?.toMutableSet() ?: mutableSetOf()
+            if (ids.add(notifId.toString())) {
+                prefs.edit().putStringSet(KEY_READY_IDS, ids).apply()
+            }
         } catch (_: Exception) { }
     }
 
@@ -110,9 +137,13 @@ object NotificationHelper {
     private fun forgetUpdateNotification(context: Context, notifId: Int) {
         try {
             val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            val ids = prefs.getStringSet(KEY_UPDATE_IDS, emptySet())?.toMutableSet() ?: return
-            if (ids.remove(notifId.toString())) {
+            val ids = prefs.getStringSet(KEY_UPDATE_IDS, emptySet())?.toMutableSet()
+            if (ids != null && ids.remove(notifId.toString())) {
                 prefs.edit().putStringSet(KEY_UPDATE_IDS, ids).apply()
+            }
+            val readyIds = prefs.getStringSet(KEY_READY_IDS, emptySet())?.toMutableSet()
+            if (readyIds != null && readyIds.remove(notifId.toString())) {
+                prefs.edit().putStringSet(KEY_READY_IDS, readyIds).apply()
             }
         } catch (_: Exception) { }
     }
@@ -120,6 +151,7 @@ object NotificationHelper {
     private fun updateNotifId(packageName: String) = ("notif_update_$packageName").hashCode()
     private fun readyNotifId(packageName: String) = ("notif_ready_$packageName").hashCode()
     private const val SUMMARY_UPDATE_ID = 0x5A17
+    private const val SUMMARY_READY_ID = 0x5A18
 
     data class UpdateInfo(
         val appName: String,
@@ -128,6 +160,23 @@ object NotificationHelper {
         val versionCode: Int = 0,
         val fileName: String = ""
     )
+
+    data class ReadyInfo(
+        val appName: String,
+        val versionName: String,
+        val packageName: String,
+        val versionCode: Int = 0,
+        val apkPath: String
+    )
+
+    /** Marks a downloaded update as handled, so the worker does not notify it again. */
+    fun markReadyHandled(context: Context, packageName: String, versionCode: Int, versionName: String) {
+        try {
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .putString("ready_notified_ver_$packageName", "handled:${versionCode}:${versionName}")
+                .apply()
+        } catch (_: Exception) { }
+    }
 
     private fun actionPendingIntent(
         context: Context,
@@ -206,6 +255,53 @@ object NotificationHelper {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
             putExtra("open_tab", 2)
             putStringArrayListExtra("update_all_packages", packageNames)
+        }
+        return PendingIntent.getActivity(
+            context,
+            requestCode,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+    }
+
+    /** PendingIntent for "Install": opens MainActivity and starts the system installer. */
+    private fun installPendingIntent(
+        context: Context,
+        packageName: String,
+        apkPath: String,
+        versionCode: Int,
+        versionName: String,
+        requestCode: Int
+    ): PendingIntent {
+        val intent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            putExtra("open_tab", 2)
+            putExtra("install_package", packageName)
+            putExtra("install_apk_path", apkPath)
+            putExtra("install_version_code", versionCode)
+            putExtra("install_version_name", versionName)
+        }
+        return PendingIntent.getActivity(
+            context,
+            requestCode,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+    }
+
+    /** PendingIntent for "Install all": opens MainActivity and installs every downloaded APK. */
+    private fun installAllPendingIntent(
+        context: Context,
+        downloads: List<ReadyInfo>,
+        requestCode: Int
+    ): PendingIntent {
+        val intent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            putExtra("open_tab", 2)
+            putStringArrayListExtra("install_all_packages", ArrayList(downloads.map { it.packageName }))
+            putStringArrayListExtra("install_all_apk_paths", ArrayList(downloads.map { it.apkPath }))
+            putExtra("install_all_version_codes", downloads.map { it.versionCode }.toIntArray())
+            putStringArrayListExtra("install_all_version_names", ArrayList(downloads.map { it.versionName }))
         }
         return PendingIntent.getActivity(
             context,
@@ -340,6 +436,70 @@ object NotificationHelper {
 
     // ------------------------------------------------------------ downloaded
 
+    /**
+     * Shows the downloaded-update notification(s). One update uses the per-app
+     * notification. Two or more use one summary notification.
+     */
+    fun showReadyToInstallNotifications(context: Context, downloads: List<ReadyInfo>) {
+        if (downloads.isEmpty()) {
+            cancelAllReadyNotifications(context)
+            return
+        }
+        // Replace old downloaded notifications and the per-app "available"
+        // notifications for the apps that are already downloaded.
+        cancelAllReadyNotifications(context)
+        downloads.forEach { u -> cancelUpdateNotifications(context, u.packageName) }
+        if (downloads.size == 1) {
+            val u = downloads[0]
+            showReadyToInstallNotification(
+                context, u.appName, u.versionName, u.packageName, u.apkPath, u.versionCode
+            )
+            return
+        }
+        showMultipleReadyToInstallNotification(context, downloads)
+    }
+
+    private fun showMultipleReadyToInstallNotification(context: Context, downloads: List<ReadyInfo>) {
+        val notifId = SUMMARY_READY_ID
+        val packages = ArrayList(downloads.map { it.packageName })
+        val contentIntent = installAllPendingIntent(context, downloads, notifId)
+        val installAllAction = installAllPendingIntent(context, downloads, notifId + 1)
+
+        val ignoreAllIntent = Intent(context, NotificationActionReceiver::class.java).apply {
+            action = NotificationActionReceiver.ACTION_IGNORE_ALL
+            putStringArrayListExtra(NotificationActionReceiver.EXTRA_PACKAGE_NAMES, packages)
+            putStringArrayListExtra(
+                NotificationActionReceiver.EXTRA_VERSION_NAMES,
+                ArrayList(downloads.map { it.versionName })
+            )
+            putExtra(NotificationActionReceiver.EXTRA_VERSION_CODES, downloads.map { it.versionCode }.toIntArray())
+        }
+        val ignoreAllAction = PendingIntent.getBroadcast(
+            context,
+            notifId + 2,
+            ignoreAllIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val builder = NotificationCompat.Builder(context, CHANNEL_UPDATES_ID)
+            .setSmallIcon(android.R.drawable.stat_sys_download_done)
+            .setContentTitle("${downloads.size} app updates downloaded")
+            .setContentText("Tap Install all to start or Ignore to dismiss.")
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setContentIntent(contentIntent)
+            .addAction(0, "Ignore", ignoreAllAction)
+            .addAction(0, "Install all", installAllAction)
+            .setAutoCancel(true)
+
+        try {
+            val manager = NotificationManagerCompat.from(context)
+            manager.notify(notifId, builder.build())
+            rememberReadyNotification(context, notifId)
+        } catch (e: SecurityException) {
+            e.printStackTrace()
+        }
+    }
+
     fun showReadyToInstallNotification(
         context: Context,
         appName: String,
@@ -349,16 +509,20 @@ object NotificationHelper {
         versionCode: Int = 0
     ) {
         val notifId = readyNotifId(packageName)
-        val pendingIntent = updatePendingIntent(
+        val contentIntent = installPendingIntent(
             context,
             packageName,
             apkPath,
+            versionCode,
+            versionName,
             notifId
         )
-        val updateAction = updatePendingIntent(
+        val installAction = installPendingIntent(
             context,
             packageName,
             apkPath,
+            versionCode,
+            versionName,
             notifId + 1
         )
         val ignoreAction = actionPendingIntent(
@@ -373,19 +537,19 @@ object NotificationHelper {
 
         val builder = NotificationCompat.Builder(context, CHANNEL_UPDATES_ID)
             .setSmallIcon(android.R.drawable.stat_sys_download_done)
-            .setContentTitle("Update downloaded")
-            .setContentText("Tap to install $versionName of $appName")
+            .setContentTitle("$appName update downloaded")
+            .setContentText("Tap Install to start or Ignore to dismiss.")
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
-            .setContentIntent(pendingIntent)
-            // "Update" on the right, "Ignore" on the left.
+            .setContentIntent(contentIntent)
+            // "Install" on the right, "Ignore" on the left.
             .addAction(0, "Ignore", ignoreAction)
-            .addAction(0, "Update", updateAction)
+            .addAction(0, "Install", installAction)
             .setAutoCancel(true)
 
         try {
             val manager = NotificationManagerCompat.from(context)
             manager.notify(notifId, builder.build())
-            rememberUpdateNotification(context, notifId)
+            rememberReadyNotification(context, notifId)
         } catch (e: SecurityException) {
             e.printStackTrace()
         }

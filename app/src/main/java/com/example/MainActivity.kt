@@ -269,6 +269,42 @@ class MainActivity : ComponentActivity() {
         pendingUpdateApkPath = intent?.getStringExtra("update_apk_path")
         pendingUpdateAllPackages = intent?.getStringArrayListExtra("update_all_packages")
             ?.takeIf { it.isNotEmpty() }?.toList()
+        // Opened from a downloaded-update notification: start the installer for
+        // the downloaded APK(s) right away.
+        val installAllPackages = intent?.getStringArrayListExtra("install_all_packages")
+        val installAllPaths = intent?.getStringArrayListExtra("install_all_apk_paths")
+        if (!installAllPackages.isNullOrEmpty() && !installAllPaths.isNullOrEmpty()) {
+            val versionCodes = intent.getIntArrayExtra("install_all_version_codes") ?: intArrayOf()
+            val versionNames = intent.getStringArrayListExtra("install_all_version_names") ?: arrayListOf()
+            intent.removeExtra("install_all_packages")
+            intent.removeExtra("install_all_apk_paths")
+            intent.removeExtra("install_all_version_codes")
+            intent.removeExtra("install_all_version_names")
+            for (i in installAllPackages.indices) {
+                val pkg = installAllPackages[i]
+                val path = installAllPaths.getOrNull(i) ?: continue
+                if (path.isBlank()) continue
+                com.example.util.NotificationHelper.markReadyHandled(
+                    this, pkg, versionCodes.getOrElse(i) { 0 }, versionNames.getOrElse(i) { "" }
+                )
+                com.example.util.NotificationHelper.cancelUpdateNotifications(this, pkg)
+                com.example.util.InstallReceiver.installFromFile(this, java.io.File(path), pkg)
+            }
+            com.example.util.NotificationHelper.cancelAllReadyNotifications(this)
+        }
+        val installPackage = intent?.getStringExtra("install_package")
+        val installApkPath = intent?.getStringExtra("install_apk_path")
+        if (!installPackage.isNullOrBlank() && !installApkPath.isNullOrBlank()) {
+            val versionCode = intent.getIntExtra("install_version_code", 0)
+            val versionName = intent.getStringExtra("install_version_name") ?: ""
+            intent.removeExtra("install_package")
+            intent.removeExtra("install_apk_path")
+            intent.removeExtra("install_version_code")
+            intent.removeExtra("install_version_name")
+            com.example.util.NotificationHelper.markReadyHandled(this, installPackage, versionCode, versionName)
+            com.example.util.NotificationHelper.cancelUpdateNotifications(this, installPackage)
+            com.example.util.InstallReceiver.installFromFile(this, java.io.File(installApkPath), installPackage)
+        }
         // Opened from an update notification: drop that app's notification now.
         pendingUpdatePackage?.let {
             try {

@@ -142,17 +142,20 @@ class UpdateCheckWorker(
             }
         }
 
+        // One row per package, so the notification count is the real number of apps.
+        val uniqueUpdates = updates.distinctBy { it.packageName }
+
         // One update: per-app notification ("App Name update available").
         // Two or more updates: one summary notification ("N app updates available").
         // N is the real number of apps that have an update now.
         if (canNotify) {
-            val allAvailable = updates.map { app ->
+            val allAvailable = uniqueUpdates.map { app ->
                 NotificationHelper.UpdateInfo(
                     app.name, app.versionName, app.packageName, app.versionCode, app.fileName
                 )
             }
             var hasNew = false
-            for (app in updates) {
+            for (app in uniqueUpdates) {
                 val versionKey = "${app.versionCode}:${app.versionName}"
                 val notifyKey = "notified_ver_${app.packageName}"
                 if (prefs.getString(notifyKey, null) != versionKey) {
@@ -177,9 +180,13 @@ class UpdateCheckWorker(
         }
 
         if (autoDownload) {
-            for (app in updates) {
+            val readyDownloads = mutableListOf<NotificationHelper.ReadyInfo>()
+            for (app in uniqueUpdates) {
                 val versionKey = "${app.versionCode}:${app.versionName}"
                 val readyKey = "ready_notified_ver_${app.packageName}"
+                val storedReady = prefs.getString(readyKey, null)
+                // The user already tapped Install for this version.
+                if (storedReady == "handled:$versionKey") continue
                 try {
                     val apk = AutoDownloadHelper.findCachedApk(
                         applicationContext, app.packageName, app.versionCode, app.fileName
@@ -188,14 +195,16 @@ class UpdateCheckWorker(
                         app.packageName, app.versionCode, app.fileName
                     )
                     if (apk != null) {
-                        if (canNotify && prefs.getString(readyKey, null) != versionKey) {
-                            // Replace the update notification with "Update downloaded".
-                            NotificationHelper.cancelUpdateNotifications(applicationContext, app.packageName)
-                            NotificationHelper.showReadyToInstallNotification(
-                                applicationContext, app.name, app.versionName,
-                                app.packageName, apk.absolutePath, app.versionCode
+                        if (canNotify) {
+                            if (storedReady != versionKey) {
+                                prefs.edit().putString(readyKey, versionKey).apply()
+                            }
+                            readyDownloads.add(
+                                NotificationHelper.ReadyInfo(
+                                    app.name, app.versionName, app.packageName,
+                                    app.versionCode, apk.absolutePath
+                                )
                             )
-                            prefs.edit().putString(readyKey, versionKey).apply()
                         }
                     } else {
                         // Download failed: keep the notification and let the retry
@@ -207,8 +216,23 @@ class UpdateCheckWorker(
                     hadFailures = true
                 }
             }
+            if (canNotify) {
+                val signature = readyDownloads
+                    .sortedBy { it.packageName }
+                    .joinToString("|") { "${it.packageName}:${it.versionCode}:${it.apkPath}" }
+                val lastSignature = prefs.getString("ready_notification_sig", null)
+                if (readyDownloads.isEmpty()) {
+                    if (!lastSignature.isNullOrEmpty()) {
+                        NotificationHelper.cancelAllReadyNotifications(applicationContext)
+                        prefs.edit().putString("ready_notification_sig", "").apply()
+                    }
+                } else if (signature != lastSignature) {
+                    NotificationHelper.showReadyToInstallNotifications(applicationContext, readyDownloads)
+                    prefs.edit().putString("ready_notification_sig", signature).apply()
+                }
+            }
         }
-        android.util.Log.d("UpdateCheck", "newer=${updates.size} notified=$notifiedCount")
+        android.util.Log.d("UpdateCheck", "newer=${uniqueUpdates.size} notified=$notifiedCount")
 
         if (canNotify) {
             val driverVerName = prefs.getString("self_update_version_name", null)
