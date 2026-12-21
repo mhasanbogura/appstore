@@ -204,7 +204,7 @@ class UpdateCheckWorker(
                         readyDownloads.add(
                             NotificationHelper.ReadyInfo(
                                 app.name, app.versionName, app.packageName,
-                                app.versionCode, cached.absolutePath
+                                app.versionCode, cached.absolutePath, app.patchVersion
                             )
                         )
                     }
@@ -240,7 +240,7 @@ class UpdateCheckWorker(
                             readyDownloads.add(
                                 NotificationHelper.ReadyInfo(
                                     app.name, app.versionName, app.packageName,
-                                    app.versionCode, apk.absolutePath
+                                    app.versionCode, apk.absolutePath, app.patchVersion
                                 )
                             )
                             val signature = readySignature(readyDownloads)

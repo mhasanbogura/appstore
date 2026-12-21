@@ -200,7 +200,8 @@ object NotificationHelper {
         val versionName: String,
         val packageName: String,
         val versionCode: Int = 0,
-        val apkPath: String
+        val apkPath: String,
+        val patchVersion: String = ""
     )
 
     /** Marks a downloaded update as handled, so the worker does not notify it again. */
@@ -305,7 +306,8 @@ object NotificationHelper {
         apkPath: String,
         versionCode: Int,
         versionName: String,
-        requestCode: Int
+        requestCode: Int,
+        patchVersion: String = ""
     ): PendingIntent {
         val intent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
@@ -314,6 +316,7 @@ object NotificationHelper {
             putExtra("install_apk_path", apkPath)
             putExtra("install_version_code", versionCode)
             putExtra("install_version_name", versionName)
+            putExtra("install_patch_version", patchVersion)
         }
         return PendingIntent.getActivity(
             context,
@@ -336,6 +339,7 @@ object NotificationHelper {
             putStringArrayListExtra("install_all_apk_paths", ArrayList(downloads.map { it.apkPath }))
             putExtra("install_all_version_codes", downloads.map { it.versionCode }.toIntArray())
             putStringArrayListExtra("install_all_version_names", ArrayList(downloads.map { it.versionName }))
+            putStringArrayListExtra("install_all_patch_versions", ArrayList(downloads.map { it.patchVersion }))
         }
         return PendingIntent.getActivity(
             context,
@@ -498,7 +502,7 @@ object NotificationHelper {
         if (downloads.size == 1) {
             val u = downloads[0]
             showReadyToInstallNotification(
-                context, u.appName, u.versionName, u.packageName, u.apkPath, u.versionCode
+                context, u.appName, u.versionName, u.packageName, u.apkPath, u.versionCode, u.patchVersion
             )
             return
         }
@@ -553,7 +557,8 @@ object NotificationHelper {
         versionName: String,
         packageName: String,
         apkPath: String,
-        versionCode: Int = 0
+        versionCode: Int = 0,
+        patchVersion: String = ""
     ) {
         val notifId = readyNotifId(packageName)
         val contentIntent = installPendingIntent(
@@ -562,7 +567,8 @@ object NotificationHelper {
             apkPath,
             versionCode,
             versionName,
-            notifId
+            notifId,
+            patchVersion
         )
         val installAction = installPendingIntent(
             context,
@@ -570,7 +576,8 @@ object NotificationHelper {
             apkPath,
             versionCode,
             versionName,
-            notifId + 1
+            notifId + 1,
+            patchVersion
         )
         val ignoreAction = actionPendingIntent(
             context,

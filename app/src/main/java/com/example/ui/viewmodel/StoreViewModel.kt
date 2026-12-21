@@ -315,6 +315,11 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
     private val _installedPackages = MutableStateFlow<Map<String, Int>>(emptyMap())
     val installedPackages = _installedPackages.asStateFlow()
 
+    // Bumps on every installed-state refresh even when version codes are equal
+    // (patch-only updates), so update lists recompute with fresh patch data.
+    private val _installedRevision = MutableStateFlow(0)
+    val installedRevision = _installedRevision.asStateFlow()
+
     // Sync state
     private val _isSyncing = MutableStateFlow(false)
     val isSyncing = _isSyncing.asStateFlow()
@@ -458,6 +463,7 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
                 prefs.edit().putString("installed_patch_versions", obj.toString()).apply()
             } catch (_: Exception) { }
         }
+        _installedRevision.update { it + 1 }
 
         // Record update history to avoid re-updates
         if (oldVersionCode > 0 && newVersionCode > oldVersionCode) {
@@ -509,6 +515,7 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
             }
             if (packages != null) {
                 _installedPackages.value = packages
+                _installedRevision.update { it + 1 }
                 Log.d("StoreViewModel", "Discovered ${packages.size} installed packages.")
                 checkPendingInstall()
             }
@@ -1096,6 +1103,31 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
                 installOrResolveConflict(file, packageName)
             }
         }
+    }
+
+    /**
+     * Installs a downloaded update opened from a notification. Updates the
+     * installed markers immediately and schedules rescans so the Manage Apps
+     * page drops the app instead of keeping a stale "Available updates" row.
+     */
+    fun installFromNotification(
+        packageName: String,
+        versionCode: Int,
+        versionName: String,
+        apkPath: String,
+        patchVersion: String = ""
+    ) {
+        val file = File(apkPath)
+        if (!file.exists() || !isValidApk(file)) {
+            Log.w("StoreViewModel", "Notification install APK missing or invalid for $packageName: $apkPath")
+            refreshInstalledPackages()
+            return
+        }
+        trackInstalledPackage(packageName)
+        installOrResolveConflict(file, packageName)
+        markPackageUpdated(packageName, versionCode, patchVersion)
+        _downloadStates.update { it + (packageName to DownloadState.Idle) }
+        scheduleInstalledRescan()
     }
 
     private fun trackInstalledPackage(packageName: String) {

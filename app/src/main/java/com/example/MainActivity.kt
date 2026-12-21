@@ -276,19 +276,23 @@ class MainActivity : ComponentActivity() {
         if (!installAllPackages.isNullOrEmpty() && !installAllPaths.isNullOrEmpty()) {
             val versionCodes = intent.getIntArrayExtra("install_all_version_codes") ?: intArrayOf()
             val versionNames = intent.getStringArrayListExtra("install_all_version_names") ?: arrayListOf()
+            val patchVersions = intent.getStringArrayListExtra("install_all_patch_versions") ?: arrayListOf()
             intent.removeExtra("install_all_packages")
             intent.removeExtra("install_all_apk_paths")
             intent.removeExtra("install_all_version_codes")
             intent.removeExtra("install_all_version_names")
+            intent.removeExtra("install_all_patch_versions")
             for (i in installAllPackages.indices) {
                 val pkg = installAllPackages[i]
                 val path = installAllPaths.getOrNull(i) ?: continue
                 if (path.isBlank()) continue
-                com.example.util.NotificationHelper.markReadyHandled(
-                    this, pkg, versionCodes.getOrElse(i) { 0 }, versionNames.getOrElse(i) { "" }
-                )
+                val versionCode = versionCodes.getOrElse(i) { 0 }
+                val versionName = versionNames.getOrElse(i) { "" }
+                com.example.util.NotificationHelper.markReadyHandled(this, pkg, versionCode, versionName)
                 com.example.util.NotificationHelper.cancelUpdateNotifications(this, pkg)
-                com.example.util.InstallReceiver.installFromFile(this, java.io.File(path), pkg)
+                viewModel.installFromNotification(
+                    pkg, versionCode, versionName, path, patchVersions.getOrElse(i) { "" }
+                )
             }
             com.example.util.NotificationHelper.cancelAllReadyNotifications(this)
         }
@@ -297,13 +301,17 @@ class MainActivity : ComponentActivity() {
         if (!installPackage.isNullOrBlank() && !installApkPath.isNullOrBlank()) {
             val versionCode = intent.getIntExtra("install_version_code", 0)
             val versionName = intent.getStringExtra("install_version_name") ?: ""
+            val patchVersion = intent.getStringExtra("install_patch_version") ?: ""
             intent.removeExtra("install_package")
             intent.removeExtra("install_apk_path")
             intent.removeExtra("install_version_code")
             intent.removeExtra("install_version_name")
+            intent.removeExtra("install_patch_version")
             com.example.util.NotificationHelper.markReadyHandled(this, installPackage, versionCode, versionName)
             com.example.util.NotificationHelper.cancelUpdateNotifications(this, installPackage)
-            com.example.util.InstallReceiver.installFromFile(this, java.io.File(installApkPath), installPackage)
+            viewModel.installFromNotification(
+                installPackage, versionCode, versionName, installApkPath, patchVersion
+            )
         }
         // Opened from an update notification: drop that app's notification now.
         pendingUpdatePackage?.let {
@@ -580,6 +588,7 @@ fun AppStoreApp(viewModel: StoreViewModel, authViewModel: AuthViewModel, selecte
     val searchResults by viewModel.searchResults.collectAsState()
     val downloadStates by viewModel.downloadStates.collectAsState()
     val installedPackages by viewModel.installedPackages.collectAsState()
+    val installedRevision by viewModel.installedRevision.collectAsState()
     val isSyncing by viewModel.isSyncing.collectAsState()
     val syncMessage by viewModel.syncMessage.collectAsState()
     val syncCount by viewModel.syncCount.collectAsState()
@@ -666,7 +675,7 @@ fun AppStoreApp(viewModel: StoreViewModel, authViewModel: AuthViewModel, selecte
     val windowsApps = remember(allApps) { allApps.filter { it.platform == "Windows" && it.packageName != "com.mahmuduls.appstore" } }
     val visibleApps = remember(allApps) { allApps.filter { it.packageName != "com.mahmuduls.appstore" } }
 
-    val appsWithUpdates = remember(allApps, installedPackages) {
+    val appsWithUpdates = remember(allApps, installedPackages, installedRevision) {
         visibleApps.filter { app ->
             if (!installedPackages.containsKey(app.packageName)) return@filter false
             try {
@@ -681,7 +690,7 @@ fun AppStoreApp(viewModel: StoreViewModel, authViewModel: AuthViewModel, selecte
             true
         }
     }
-    val installedStoreApps = remember(allApps, installedPackages) {
+    val installedStoreApps = remember(allApps, installedPackages, installedRevision) {
         visibleApps.filter { app ->
             installedPackages.containsKey(app.packageName)
         }
