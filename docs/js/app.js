@@ -118,7 +118,7 @@
       if (segs[i].indexOf('.') !== -1 && segs[i].indexOf(' ') === -1) { pkgIdx = i; break; }
     }
     var pkg = pkgIdx >= 0
-      ? segs.slice(pkgIdx).join('.')
+      ? segs.slice(pkgIdx).join('_')
       : ('com.drive.app.' + segs.join('').toLowerCase().replace(/\+/g, 'plus').replace(/ /g, ''));
     var name = pkgIdx > 0 ? segs.slice(0, pkgIdx).join(' ').trim() : before.replace(/_/g, ' ').trim();
 
@@ -548,7 +548,7 @@
       var clean = (t || '').trim();
       $('mDesc').innerHTML = clean ? renderMd(clean) : '<p>No description.</p>';
     }).catch(function () {
-      $('mDesc').innerHTML = '<p>A modern app store that syncs apps from Google Drive.</p>';
+      $('mDesc').innerHTML = '<p>A modern app store that syncs apps from Google Drive. Browse, download, install, and manage app updates, all in one convenient place.</p>';
     });
   }
 

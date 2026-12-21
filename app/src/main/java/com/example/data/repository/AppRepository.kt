@@ -624,7 +624,7 @@ class AppRepository(
             val segments = beforeVersion.split('_')
             val pkgIndex = segments.indexOfLast { it.contains('.') && !it.contains(' ') }
             val pkgName = if (pkgIndex >= 0) {
-                segments.drop(pkgIndex).joinToString(".")
+                segments.drop(pkgIndex).joinToString("_")
             } else {
                 "com.drive.app.${segments.joinToString("").lowercase().replace("+", "plus").replace(" ", "")}"
             }
