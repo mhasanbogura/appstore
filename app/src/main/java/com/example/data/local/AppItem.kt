@@ -23,6 +23,7 @@ data class AppItem(
     val isFavorite: Boolean = false,
     val lastUpdated: Long = System.currentTimeMillis(),
     val driveModifiedTime: Long = 0L,
+    val patchName: String = "",
     val patchVersion: String = "",
     val updateCheck: Boolean = true,
     val platform: String = "Android"

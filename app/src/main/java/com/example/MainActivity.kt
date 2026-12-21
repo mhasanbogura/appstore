@@ -2911,9 +2911,15 @@ fun AppDescriptionDialog(
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
+                            val patchLabel = when {
+                                app.patchName.isNotBlank() && app.patchVersion.isNotBlank() -> " • ${app.patchName} v${app.patchVersion}"
+                                app.patchVersion.isNotBlank() -> " • v${app.patchVersion}"
+                                app.patchName.isNotBlank() -> " • ${app.patchName}"
+                                else -> ""
+                            }
                             Text(
-                                if (hasUpdate) "v${installedVerName} → v${app.versionName}"
-                                else "v${app.versionName}",
+                                (if (hasUpdate) "v${installedVerName} → v${app.versionName}"
+                                else "v${app.versionName}") + patchLabel,
                                 fontSize = 12.sp,
                                 lineHeight = 14.sp,
                                 color = if (hasUpdate) MaterialTheme.colorScheme.primary

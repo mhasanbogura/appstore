@@ -80,31 +80,74 @@
   function parseFile(f, apiKey, iconMap, mdMap, platform) {
     var stripped = stripExt(f.name, ['.apk', '.APK', '.zip', '.ZIP']);
     var isWin = platform === 'Windows';
-    var verName = '1.0', verCode = 1;
+    var verName = '1.0', verCode = 1, patchName = '', patchVersion = '';
+    var before = null, name = '', pkg = '';
 
-    // First _v match after the package name (mirrors the Android app)
-    var vm = null, m, re = /_v([^_]+)/g;
-    while ((m = re.exec(stripped)) !== null) {
-      if (stripped.slice(0, m.index).indexOf('.') !== -1) { vm = m[1]; break; }
+    // Standard APK name:
+    // AppName_package.name_vX.Y.Z_build_N[_patchesName_patches_vP.Q.R]
+    //   app name        = start to first "_"
+    //   package name    = after first "_" to "_v"
+    //   version         = after "_v" to "_build"
+    //   build number    = after "_build_"
+    //   patches name    = between build "_" and "_patches"
+    //   patches version = after "_patches_v" to end
+    var ab = isWin ? null : stripped.match(/_(?:build|buid)_(\d+)(?:_(.*))?$/i);
+    if (ab) {
+      var head = stripped.slice(0, ab.index);
+      var vi = head.lastIndexOf('_v');
+      if (vi !== -1 && head.slice(0, vi).indexOf('.') !== -1) {
+        var appPkg = head.slice(0, vi);
+        verName = head.slice(vi + 2);
+        verCode = parseInt(ab[1], 10) || verCode;
+        var tail = ab[2] || '';
+        var pm = tail.match(/_(?:patches|patch)_v([\d.]+)$/i);
+        if (pm) {
+          patchVersion = pm[1];
+          patchName = tail.slice(0, pm.index).split('_').filter(function (t) {
+            return t && !/^(patches|patch)$/i.test(t);
+          }).join(' ').trim();
+        }
+        var us = appPkg.indexOf('_');
+        name = (us === -1 ? appPkg : appPkg.slice(0, us)).trim();
+        pkg = us === -1 ? '' : appPkg.slice(us + 1).trim();
+        before = appPkg;
+      }
     }
-    // Windows ZIPs have no package prefix: accept a plain _vN.N segment
-    var wvm = null;
-    if (isWin && !vm) {
-      var wm = stripped.match(/_v(\d[\d.]*)/);
-      if (wm) wvm = wm[1];
-    }
-    if (wvm) vm = wvm;
-    if (vm) {
-      verName = vm;
-      var code = parseInt(vm.replace(/\./g, ''), 10);
-      if (!isNaN(code)) verCode = code;
-    }
-    var bm = stripped.match(/_(?:build|buid)_(\d+)/i);
-    if (bm) verCode = parseInt(bm[1], 10) || verCode;
 
-    var before;
-    if (wvm) before = stripped.slice(0, stripped.indexOf('_v' + wvm)).replace(/_+$/, '');
-    else before = vm ? stripped.slice(0, stripped.indexOf('_v' + vm)).replace(/_+$/, '') : stripped;
+    if (before === null) {
+      // Generic parsing for Windows ZIPs and other names
+      var vm = null, m, re = /_v([^_]+)/g;
+      while ((m = re.exec(stripped)) !== null) {
+        if (stripped.slice(0, m.index).indexOf('.') !== -1) { vm = m[1]; break; }
+      }
+      // Windows ZIPs have no package prefix: accept a plain _vN.N segment
+      var wvm = null;
+      if (isWin && !vm) {
+        var wm = stripped.match(/_v(\d[\d.]*)/);
+        if (wm) wvm = wm[1];
+      }
+      if (wvm) vm = wvm;
+      if (vm) {
+        verName = vm;
+        var code = parseInt(vm.replace(/\./g, ''), 10);
+        if (!isNaN(code)) verCode = code;
+      }
+      var bm = stripped.match(/_(?:build|buid)_(\d+)/i);
+      if (bm) verCode = parseInt(bm[1], 10) || verCode;
+
+      if (wvm) before = stripped.slice(0, stripped.indexOf('_v' + wvm)).replace(/_+$/, '');
+      else before = vm ? stripped.slice(0, stripped.indexOf('_v' + vm)).replace(/_+$/, '') : stripped;
+      var segs = before.split('_'), pkgIdx = -1;
+      for (var i = segs.length - 1; i >= 0; i--) {
+        if (segs[i].indexOf('.') !== -1 && segs[i].indexOf(' ') === -1) { pkgIdx = i; break; }
+      }
+      pkg = pkgIdx >= 0 ? segs.slice(pkgIdx).join('_') : '';
+      name = pkgIdx > 0 ? segs.slice(0, pkgIdx).join(' ').trim() : before.replace(/_/g, ' ').trim();
+    }
+    if (!pkg) {
+      pkg = 'com.drive.app.' + before.split('_').join('').toLowerCase().replace(/\+/g, 'plus').replace(/ /g, '');
+    }
+
     var key = before;
     if (!(mdMap[key] || iconMap[key])) {
       var cand = Object.keys(mdMap).concat(Object.keys(iconMap)).find(function (k) {
@@ -113,15 +156,6 @@
       if (cand) key = cand;
     }
 
-    var segs = before.split('_'), pkgIdx = -1;
-    for (var i = segs.length - 1; i >= 0; i--) {
-      if (segs[i].indexOf('.') !== -1 && segs[i].indexOf(' ') === -1) { pkgIdx = i; break; }
-    }
-    var pkg = pkgIdx >= 0
-      ? segs.slice(pkgIdx).join('_')
-      : ('com.drive.app.' + segs.join('').toLowerCase().replace(/\+/g, 'plus').replace(/ /g, ''));
-    var name = pkgIdx > 0 ? segs.slice(0, pkgIdx).join(' ').trim() : before.replace(/_/g, ' ').trim();
-
     var icon = iconMap[key] || iconMap[stripExt(f.name, ['.apk', '.zip'])] ||
       f.thumbnailLink || f.iconLink || '';
     var mdId = mdMap[key] || mdMap[stripExt(f.name, ['.apk', '.zip'])] || null;
@@ -129,6 +163,7 @@
     return {
       id: f.id, packageName: pkg, name: name || f.name,
       versionName: verName, versionCode: verCode,
+      patchName: patchName, patchVersion: patchVersion,
       size: parseInt(f.size || '0', 10) || 0,
       fileName: f.name, mdId: mdId, iconUrl: icon,
       inlineDesc: '', platform: platform || 'Android',
@@ -303,6 +338,13 @@
     });
   }
 
+  function patchLabel(a) {
+    if (a.patchName && a.patchVersion) return ' \u2022 ' + a.patchName + ' v' + a.patchVersion;
+    if (a.patchVersion) return ' \u2022 v' + a.patchVersion;
+    if (a.patchName) return ' \u2022 ' + a.patchName;
+    return '';
+  }
+
   function render() {
     var q = state.query.trim().toLowerCase();
     var list = state.apps.filter(function (a) {
@@ -316,7 +358,7 @@
           '<div class="app-icon" style="display:flex;align-items:center;justify-content:center;font-weight:700;font-size:22px;color:var(--primary)">' + esc(a.name.charAt(0).toUpperCase()) + '</div>') +
         '<div class="app-info"><div class="app-name">' + esc(a.name) + '</div>' +
         (a.platform === 'Windows' ? '' : '<div class="app-pkg">' + esc(a.packageName) + '</div>') +
-        '<div class="app-ver">v' + esc(a.versionName) + (a.size ? ' • ' + esc(fmtSize(a.size)) : '') + '</div></div>' +
+        '<div class="app-ver">v' + esc(a.versionName) + esc(patchLabel(a)) + (a.size ? ' • ' + esc(fmtSize(a.size)) : '') + '</div></div>' +
         '<a class="btn-download" href="' + esc(a.downloadUrl) + '" data-dl="' + i + '">Download</a>' +
         '</div>';
     }).join('');
@@ -409,7 +451,7 @@
     $('mName').textContent = app.name;
     $('mPkg').textContent = app.platform === 'Windows' ? '' : app.packageName;
     $('mPkg').style.display = app.platform === 'Windows' ? 'none' : '';
-    $('mVer').textContent = 'v' + app.versionName + (app.size ? ' • ' + fmtSize(app.size) : '');
+    $('mVer').textContent = 'v' + app.versionName + patchLabel(app) + (app.size ? ' • ' + fmtSize(app.size) : '');
     $('modalClose').style.display = '';
     $('mDesc').innerHTML = 'Loading description...';
     $('mActions').innerHTML = '';

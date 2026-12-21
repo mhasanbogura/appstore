@@ -932,6 +932,7 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
                                 description = app.description,
                                 category = app.category,
                                 driveModifiedTime = app.driveModifiedTime,
+                                patchName = app.patchName,
                                 patchVersion = app.patchVersion,
                                 updateCheck = app.updateCheck
                             )

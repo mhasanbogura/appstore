@@ -44,6 +44,7 @@ interface AppDao {
             category = :category,
             lastUpdated = :lastUpdated,
             driveModifiedTime = :driveModifiedTime,
+            patchName = :patchName,
             patchVersion = :patchVersion,
             updateCheck = :updateCheck,
             platform = :platform
@@ -61,6 +62,7 @@ interface AppDao {
         category: String,
         lastUpdated: Long,
         driveModifiedTime: Long = 0L,
+        patchName: String = "",
         patchVersion: String = "",
         updateCheck: Boolean = true,
         platform: String = "Android"

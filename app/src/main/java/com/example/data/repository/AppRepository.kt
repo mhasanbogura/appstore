@@ -227,6 +227,7 @@ class AppRepository(
         description: String,
         category: String,
         driveModifiedTime: Long = 0L,
+        patchName: String = "",
         patchVersion: String = "",
         updateCheck: Boolean = true
     ) = withContext(Dispatchers.IO) {
@@ -242,6 +243,7 @@ class AppRepository(
             category = category,
             lastUpdated = System.currentTimeMillis(),
             driveModifiedTime = driveModifiedTime,
+            patchName = patchName,
             patchVersion = patchVersion,
             updateCheck = updateCheck
         )
@@ -517,7 +519,7 @@ class AppRepository(
                             val segments = line.split('_')
                             val pkgIndex = segments.indexOfLast { it.contains('.') }
                             if (pkgIndex >= 0) {
-                                val pkg = segments.drop(pkgIndex).joinToString(".")
+                                val pkg = segments.drop(pkgIndex).joinToString("_")
                                 listedPackages.add(pkg)
                             }
                         }
@@ -550,67 +552,127 @@ class AppRepository(
 
             val versionPattern = "_v([^_]+)".toRegex()
             val buildPattern = "_(?:build|buid)_(\\d+)".toRegex(RegexOption.IGNORE_CASE)
-            val patchPattern = "(?:_patches_v|_(?:build|buid)_\\d+_)([\\d.]+)".toRegex(RegexOption.IGNORE_CASE)
+            val patchPattern = "_(?:patches|patch)_v([\\d.]+)$".toRegex(RegexOption.IGNORE_CASE)
+            val stdPattern = "_(?:build|buid)_(\\d+)(?:_(.*))?$".toRegex(RegexOption.IGNORE_CASE)
 
-            // Find FIRST _v version match AFTER the package name (which contains dots)
-            val versionMatch = versionPattern.findAll(stripped).firstOrNull { match ->
-                stripped.substring(0, match.range.first).contains('.')
+            var verName = "1.0"
+            var verCode = 1
+            var patchName = ""
+            var patchVersion = ""
+            var beforeVer: String? = null
+            var pkgName = ""
+            var appName = ""
+
+            // Standard Android APK name:
+            // AppName_package.name_vX.Y.Z_build_N[_patchesName_patches_vP.Q.R]
+            //   app name        = start to first "_"
+            //   package name    = after first "_" to "_v"
+            //   version         = after "_v" to "_build"
+            //   build number    = after "_build_"
+            //   patches name    = between build "_" and "_patches"
+            //   patches version = after "_patches_v" to end
+            val stdMatch = if (isWindows) null else stdPattern.find(stripped)
+            if (stdMatch != null) {
+                val head = stripped.substring(0, stdMatch.range.first)
+                val vi = head.lastIndexOf("_v")
+                if (vi != -1 && head.substring(0, vi).contains('.')) {
+                    val appPkg = head.substring(0, vi)
+                    verName = head.substring(vi + 2)
+                    verCode = stdMatch.groupValues[1].toIntOrNull() ?: 1
+                    val tail = stdMatch.groupValues.getOrElse(2) { "" }
+                    val pm = patchPattern.find(tail)
+                    if (pm != null) {
+                        patchVersion = pm.groupValues[1]
+                        patchName = tail.substring(0, pm.range.first).split('_')
+                            .filter { it.isNotEmpty() && !it.equals("patches", true) && !it.equals("patch", true) }
+                            .joinToString(" ")
+                    }
+                    val us = appPkg.indexOf('_')
+                    appName = (if (us == -1) appPkg else appPkg.substring(0, us)).trim()
+                    pkgName = if (us == -1) "" else appPkg.substring(us + 1).trim()
+                    beforeVer = appPkg
+                }
             }
-            val buildMatch = buildPattern.find(stripped)
-            val patchMatch = patchPattern.find(stripped)
 
-            // Windows ZIPs have no package prefix: accept a plain _vN.N version segment
-            val winVersionMatch = if (!isWindows) null
-                else if (versionMatch != null) null
-                else "_v(\\d[\\d.]*)".toRegex().find(stripped)
+            if (beforeVer == null) {
+                // Generic parsing for Windows ZIPs and other names
+                val versionMatch = versionPattern.findAll(stripped).firstOrNull { match ->
+                    stripped.substring(0, match.range.first).contains('.')
+                }
+                val buildMatch = buildPattern.find(stripped)
+                val patchMatch = patchPattern.find(stripped)
 
-            // For Windows ZIP files, also try hyphen/underscore version suffix or v-prefixed version
-            val zipVersionMatch = if (!isWindows) null
-                else if (versionMatch != null) null
-                else "[-_]([\\d.]+)$".toRegex().find(stripped)
-            val vPrefixMatch = if (!isWindows) null
-                else if (versionMatch != null || winVersionMatch != null || zipVersionMatch != null) null
-                else "[- ]v([\\d.]+)$".toRegex(RegexOption.IGNORE_CASE).find(stripped)
-            val dashSpaceVersion = if (!isWindows) null
-                else if (versionMatch != null || winVersionMatch != null || zipVersionMatch != null || vPrefixMatch != null) null
-                else "[- ]([\\d.]+)$".toRegex().find(stripped)
+                // Windows ZIPs have no package prefix: accept a plain _vN.N version segment
+                val winVersionMatch = if (!isWindows) null
+                    else if (versionMatch != null) null
+                    else "_v(\\d[\\d.]*)".toRegex().find(stripped)
 
-            // For Windows ZIPs, extract embedded 3+ digit version code and build number
-            val winBuildNum = if (!isWindows) null
-                else "(?i)build(\\d+)".toRegex().find(stripped)
-            val winCodeNum = if (!isWindows) null
-                else "(?<=[a-zA-Z])(\\d{3,})".toRegex().find(stripped)
+                // For Windows ZIP files, also try hyphen/underscore version suffix or v-prefixed version
+                val zipVersionMatch = if (!isWindows) null
+                    else if (versionMatch != null) null
+                    else "[-_]([\\d.]+)$".toRegex().find(stripped)
+                val vPrefixMatch = if (!isWindows) null
+                    else if (versionMatch != null || winVersionMatch != null || zipVersionMatch != null) null
+                    else "[- ]v([\\d.]+)$".toRegex(RegexOption.IGNORE_CASE).find(stripped)
+                val dashSpaceVersion = if (!isWindows) null
+                    else if (versionMatch != null || winVersionMatch != null || zipVersionMatch != null || vPrefixMatch != null) null
+                    else "[- ]([\\d.]+)$".toRegex().find(stripped)
 
-            val verName = versionMatch?.groupValues?.get(1)
-                ?: winVersionMatch?.groupValues?.get(1)
-                ?: zipVersionMatch?.groupValues?.get(1)
-                ?: vPrefixMatch?.groupValues?.get(1)
-                ?: dashSpaceVersion?.groupValues?.get(1)
-                ?: winCodeNum?.groupValues?.get(1)
-                ?: "1.0"
-            val verCode = winBuildNum?.groupValues?.get(1)?.toIntOrNull()
-                ?: buildMatch?.groupValues?.get(1)?.toIntOrNull()
-                ?: winVersionMatch?.groupValues?.get(1)?.replace(".", "")?.toIntOrNull()
-                ?: winCodeNum?.groupValues?.get(1)?.toIntOrNull()
-                ?: versionMatch?.groupValues?.get(1)?.replace(".", "")?.toIntOrNull()
-                ?: zipVersionMatch?.groupValues?.get(1)?.replace(".", "")?.toIntOrNull()
-                ?: vPrefixMatch?.groupValues?.get(1)?.replace(".", "")?.toIntOrNull()
-                ?: dashSpaceVersion?.groupValues?.get(1)?.replace(".", "")?.toIntOrNull()
-                ?: 1
-            val patchVersion = patchMatch?.groupValues?.get(1) ?: ""
+                // For Windows ZIPs, extract embedded 3+ digit version code and build number
+                val winBuildNum = if (!isWindows) null
+                    else "(?i)build(\\d+)".toRegex().find(stripped)
+                val winCodeNum = if (!isWindows) null
+                    else "(?<=[a-zA-Z])(\\d{3,})".toRegex().find(stripped)
 
-            val beforeVersion = if (versionMatch != null) {
-                stripped.substring(0, versionMatch.range.first).trimEnd('_')
-            } else if (winVersionMatch != null) {
-                stripped.substring(0, winVersionMatch.range.first).trimEnd('_')
-            } else if (zipVersionMatch != null) {
-                stripped.substring(0, zipVersionMatch.range.first).trimEnd('-', '_', ' ')
-            } else if (vPrefixMatch != null) {
-                stripped.substring(0, vPrefixMatch.range.first).trimEnd('-', '_', ' ')
-            } else if (dashSpaceVersion != null) {
-                stripped.substring(0, dashSpaceVersion.range.first).trimEnd('-', '_', ' ')
-            } else {
-                stripped
+                verName = versionMatch?.groupValues?.get(1)
+                    ?: winVersionMatch?.groupValues?.get(1)
+                    ?: zipVersionMatch?.groupValues?.get(1)
+                    ?: vPrefixMatch?.groupValues?.get(1)
+                    ?: dashSpaceVersion?.groupValues?.get(1)
+                    ?: winCodeNum?.groupValues?.get(1)
+                    ?: "1.0"
+                verCode = winBuildNum?.groupValues?.get(1)?.toIntOrNull()
+                    ?: buildMatch?.groupValues?.get(1)?.toIntOrNull()
+                    ?: winVersionMatch?.groupValues?.get(1)?.replace(".", "")?.toIntOrNull()
+                    ?: winCodeNum?.groupValues?.get(1)?.toIntOrNull()
+                    ?: versionMatch?.groupValues?.get(1)?.replace(".", "")?.toIntOrNull()
+                    ?: zipVersionMatch?.groupValues?.get(1)?.replace(".", "")?.toIntOrNull()
+                    ?: vPrefixMatch?.groupValues?.get(1)?.replace(".", "")?.toIntOrNull()
+                    ?: dashSpaceVersion?.groupValues?.get(1)?.replace(".", "")?.toIntOrNull()
+                    ?: 1
+                patchVersion = patchMatch?.groupValues?.get(1) ?: ""
+
+                val before = if (versionMatch != null) {
+                    stripped.substring(0, versionMatch.range.first).trimEnd('_')
+                } else if (winVersionMatch != null) {
+                    stripped.substring(0, winVersionMatch.range.first).trimEnd('_')
+                } else if (zipVersionMatch != null) {
+                    stripped.substring(0, zipVersionMatch.range.first).trimEnd('-', '_', ' ')
+                } else if (vPrefixMatch != null) {
+                    stripped.substring(0, vPrefixMatch.range.first).trimEnd('-', '_', ' ')
+                } else if (dashSpaceVersion != null) {
+                    stripped.substring(0, dashSpaceVersion.range.first).trimEnd('-', '_', ' ')
+                } else {
+                    stripped
+                }
+                beforeVer = before
+
+                val segments = before.split('_')
+                val pkgIndex = segments.indexOfLast { it.contains('.') && !it.contains(' ') }
+                pkgName = if (pkgIndex >= 0) {
+                    segments.drop(pkgIndex).joinToString("_")
+                } else {
+                    "com.drive.app.${segments.joinToString("").lowercase().replace("+", "plus").replace(" ", "")}"
+                }
+                appName = if (pkgIndex > 0) {
+                    segments.take(pkgIndex).joinToString(" ").trim()
+                } else {
+                    before.replace("_", " ").trim()
+                }
+            }
+            val beforeVersion = beforeVer ?: stripped
+            if (pkgName.isEmpty()) {
+                pkgName = "com.drive.app.${beforeVersion.split('_').joinToString("").lowercase().replace("+", "plus").replace(" ", "")}"
             }
 
             // If beforeVersion doesn't match any md/png exactly, check if a md/png key is a word-boundary prefix
@@ -619,20 +681,6 @@ class AppRepository(
                     beforeVersion.startsWith(key) && beforeVersion.length > key.length &&
                         !beforeVersion[key.length].isLetterOrDigit()
                 } ?: beforeVersion
-
-            // Extract package name and app name from beforeVersion (not effectiveName)
-            val segments = beforeVersion.split('_')
-            val pkgIndex = segments.indexOfLast { it.contains('.') && !it.contains(' ') }
-            val pkgName = if (pkgIndex >= 0) {
-                segments.drop(pkgIndex).joinToString("_")
-            } else {
-                "com.drive.app.${segments.joinToString("").lowercase().replace("+", "plus").replace(" ", "")}"
-            }
-            val appName = if (pkgIndex > 0) {
-                segments.take(pkgIndex).joinToString(" ").trim()
-            } else {
-                beforeVersion.replace("_", " ").trim()
-            }
 
             val iconUrl = iconMap[effectiveName]
                 ?: iconMap[file.name.removeSuffix(".apk").removeSuffix(".APK").removeSuffix(".zip").removeSuffix(".ZIP")]
@@ -661,6 +709,7 @@ class AppRepository(
                 category = "Discovered",
                 lastUpdated = System.currentTimeMillis(),
                 driveModifiedTime = parseIso8601(file.modifiedTime),
+                patchName = patchName,
                 patchVersion = patchVersion,
                 updateCheck = pkgName !in updateDisabledPackages,
                 platform = platform
