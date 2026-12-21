@@ -119,6 +119,15 @@ object NotificationHelper {
 
     private fun updateNotifId(packageName: String) = ("notif_update_$packageName").hashCode()
     private fun readyNotifId(packageName: String) = ("notif_ready_$packageName").hashCode()
+    private const val SUMMARY_UPDATE_ID = 0x5A17
+
+    data class UpdateInfo(
+        val appName: String,
+        val versionName: String,
+        val packageName: String,
+        val versionCode: Int = 0,
+        val fileName: String = ""
+    )
 
     private fun actionPendingIntent(
         context: Context,
@@ -145,6 +154,31 @@ object NotificationHelper {
     }
 
     /**
+     * Direct activity PendingIntent for the Update action. Android 14+ blocks
+     * background activity starts from a broadcast receiver, so the action must
+     * target MainActivity itself to open correctly when the app is closed.
+     */
+    private fun updatePendingIntent(
+        context: Context,
+        packageName: String,
+        apkPath: String?,
+        requestCode: Int
+    ): PendingIntent {
+        val intent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            putExtra("open_tab", 2)
+            putExtra("update_package", packageName)
+            if (!apkPath.isNullOrBlank()) putExtra("update_apk_path", apkPath)
+        }
+        return PendingIntent.getActivity(
+            context,
+            requestCode,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+    }
+
+    /**
      * Opens the app on the Manage Apps tab and asks it to start the update for
      * [packageName] (download + install). Used by the "Update" notification action.
      */
@@ -162,7 +196,86 @@ object NotificationHelper {
         }
     }
 
+    /** PendingIntent for "Update all": opens Manage Apps with every package to update. */
+    private fun updateAllPendingIntent(
+        context: Context,
+        packageNames: ArrayList<String>,
+        requestCode: Int
+    ): PendingIntent {
+        val intent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            putExtra("open_tab", 2)
+            putStringArrayListExtra("update_all_packages", packageNames)
+        }
+        return PendingIntent.getActivity(
+            context,
+            requestCode,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+    }
+
     // ------------------------------------------------------------ available
+
+    /**
+     * Shows the update notification(s) for the given updates. One update uses
+     * the per-app notification. Two or more use one summary notification.
+     */
+    fun showUpdateNotifications(context: Context, updates: List<UpdateInfo>) {
+        if (updates.isEmpty()) return
+        if (updates.size == 1) {
+            val u = updates[0]
+            showUpdateNotification(context, u.appName, u.versionName, u.packageName, u.versionCode, u.fileName)
+            return
+        }
+        showMultipleUpdatesNotification(context, updates)
+    }
+
+    private fun showMultipleUpdatesNotification(context: Context, updates: List<UpdateInfo>) {
+        val notifId = SUMMARY_UPDATE_ID
+        val packages = ArrayList(updates.map { it.packageName })
+        val contentIntent = updateAllPendingIntent(context, packages, notifId)
+        val updateAllAction = updateAllPendingIntent(context, packages, notifId + 1)
+
+        val ignoreAllIntent = Intent(context, NotificationActionReceiver::class.java).apply {
+            action = NotificationActionReceiver.ACTION_IGNORE_ALL
+            putStringArrayListExtra(NotificationActionReceiver.EXTRA_PACKAGE_NAMES, packages)
+            putStringArrayListExtra(
+                NotificationActionReceiver.EXTRA_VERSION_NAMES,
+                ArrayList(updates.map { it.versionName })
+            )
+            putExtra(NotificationActionReceiver.EXTRA_VERSION_CODES, updates.map { it.versionCode }.toIntArray())
+        }
+        val ignoreAllAction = PendingIntent.getBroadcast(
+            context,
+            notifId + 2,
+            ignoreAllIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        // Drop the old per-app "Update Available" cards so only the summary shows.
+        try {
+            val manager = NotificationManagerCompat.from(context)
+            updates.forEach { u ->
+                val singleId = updateNotifId(u.packageName)
+                manager.cancel(singleId)
+                forgetUpdateNotification(context, singleId)
+            }
+            val builder = NotificationCompat.Builder(context, CHANNEL_UPDATES_ID)
+                .setSmallIcon(android.R.drawable.stat_sys_download_done)
+                .setContentTitle("${updates.size} app updates available")
+                .setContentText("Tap Update all to start or Ignore to dismiss.")
+                .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+                .setContentIntent(contentIntent)
+                .addAction(0, "Ignore", ignoreAllAction)
+                .addAction(0, "Update all", updateAllAction)
+                .setAutoCancel(true)
+            manager.notify(notifId, builder.build())
+            rememberUpdateNotification(context, notifId)
+        } catch (e: SecurityException) {
+            e.printStackTrace()
+        }
+    }
 
     fun showUpdateNotification(
         context: Context,
@@ -173,8 +286,9 @@ object NotificationHelper {
         fileName: String = ""
     ) {
         val intent = Intent(context, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
             putExtra("open_tab", 2)
+            putExtra("update_package", packageName)
         }
         val notifId = updateNotifId(packageName)
         val pendingIntent = PendingIntent.getActivity(
@@ -188,12 +302,9 @@ object NotificationHelper {
         val cachedApk = if (versionCode > 0) {
             AutoDownloadHelper.findCachedApk(context, packageName, versionCode, fileName)
         } else null
-        val updateAction = actionPendingIntent(
+        val updateAction = updatePendingIntent(
             context,
-            NotificationActionReceiver.ACTION_UPDATE,
             packageName,
-            versionName,
-            versionCode,
             cachedApk?.absolutePath,
             notifId + 1
         )
@@ -209,8 +320,8 @@ object NotificationHelper {
 
         val builder = NotificationCompat.Builder(context, CHANNEL_UPDATES_ID)
             .setSmallIcon(android.R.drawable.stat_sys_download_done)
-            .setContentTitle("Update Available")
-            .setContentText("A new version ($versionName) of $appName is ready to install!")
+            .setContentTitle("$appName update available")
+            .setContentText("Tap Update to start or Ignore to dismiss.")
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setContentIntent(pendingIntent)
             // Android draws actions left to right, so "Update" goes last to sit on the right.
@@ -237,24 +348,16 @@ object NotificationHelper {
         apkPath: String,
         versionCode: Int = 0
     ) {
-        val intent = Intent(context, InstallReceiver::class.java).apply {
-            action = InstallReceiver.ACTION_INSTALL_DOWNLOADED
-            putExtra(InstallReceiver.EXTRA_APK_PATH, apkPath)
-            putExtra(InstallReceiver.EXTRA_PACKAGE_NAME, packageName)
-        }
         val notifId = readyNotifId(packageName)
-        val pendingIntent = PendingIntent.getBroadcast(
+        val pendingIntent = updatePendingIntent(
             context,
-            notifId,
-            intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-        val updateAction = actionPendingIntent(
-            context,
-            NotificationActionReceiver.ACTION_UPDATE,
             packageName,
-            versionName,
-            versionCode,
+            apkPath,
+            notifId
+        )
+        val updateAction = updatePendingIntent(
+            context,
+            packageName,
             apkPath,
             notifId + 1
         )

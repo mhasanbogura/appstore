@@ -1311,25 +1311,31 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
         
         if (installed.isEmpty() && allAvailableApps.isEmpty()) return
 
+        // One update: per-app notification ("App Name update available").
+        // Two or more updates: one summary notification ("N app updates available").
+        // N is the real number of apps that have an update now.
+        val allAvailableNotifications = mutableListOf<NotificationHelper.UpdateInfo>()
+        var hasNewNotification = false
+
         // Also check app store self-update from update folder
         val selfPkg = "com.mahmuduls.appstore"
         val selfUpdate = _updateApps.value.firstOrNull { it.packageName == selfPkg }
         if (selfUpdate != null && !isAbsurdSelfVersion(selfUpdate) && (installed[selfPkg] ?: 0) < selfUpdate.versionCode &&
             !NotificationHelper.isVersionIgnored(getApplication(), selfPkg, selfUpdate.versionCode)
         ) {
-            if (notifiedUpdates.add(selfPkg)) {
-                NotificationHelper.showUpdateNotification(
-                    context = getApplication(),
-                    appName = "App Store",
-                    versionName = selfUpdate.versionName,
-                    packageName = selfPkg,
-                    versionCode = selfUpdate.versionCode
-                )
-            }
+            allAvailableNotifications.add(NotificationHelper.UpdateInfo(
+                appName = "App Store",
+                versionName = selfUpdate.versionName,
+                packageName = selfPkg,
+                versionCode = selfUpdate.versionCode
+            ))
+            if (notifiedUpdates.add(selfPkg)) hasNewNotification = true
         }
 
         for (app in allAvailableApps) {
             if (!installed.containsKey(app.packageName)) continue
+            // Self-update is already handled above.
+            if (app.packageName == selfPkg) continue
             // Per-app Update.md config: apps listed there must never notify either
             if (!app.updateCheck) continue
             // "Ignore" pressed for this version: no notification for it
@@ -1341,20 +1347,33 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
                 val lastNotified = getLastNotifiedModTime(app.packageName)
                 val installedPatch = getInstalledPatchVersion(app.packageName)
                 if (installedVerName.isNotEmpty() && isVersionNewer(app.versionName, installedVerName, app.versionCode, installedVerCode, app.driveModifiedTime, lastNotified, app.patchVersion, installedPatch)) {
+                    allAvailableNotifications.add(NotificationHelper.UpdateInfo(
+                        appName = app.name,
+                        versionName = app.versionName,
+                        packageName = app.packageName,
+                        versionCode = app.versionCode,
+                        fileName = app.fileName
+                    ))
                     if (notifiedUpdates.add(app.packageName)) {
-                        NotificationHelper.showUpdateNotification(
-                            context = getApplication(),
-                            appName = app.name,
-                            versionName = app.versionName,
-                            packageName = app.packageName,
-                            versionCode = app.versionCode,
-                            fileName = app.fileName
-                        )
+                        hasNewNotification = true
                         setLastNotifiedModTime(app.packageName, app.driveModifiedTime)
                         Log.d("StoreViewModel", "Notification fired for pending update of: ${app.name}")
                     }
                 }
             } catch (_: Exception) { }
+        }
+        val lastSummaryCount = prefs.getInt("summary_update_count", 0)
+        val shouldPost = when {
+            allAvailableNotifications.isEmpty() -> false
+            allAvailableNotifications.size >= 2 -> hasNewNotification || lastSummaryCount != allAvailableNotifications.size
+            else -> hasNewNotification || lastSummaryCount > 0
+        }
+        if (shouldPost) {
+            NotificationHelper.showUpdateNotifications(getApplication(), allAvailableNotifications)
+            prefs.edit().putInt(
+                "summary_update_count",
+                if (allAvailableNotifications.size >= 2) allAvailableNotifications.size else 0
+            ).apply()
         }
     }
 }

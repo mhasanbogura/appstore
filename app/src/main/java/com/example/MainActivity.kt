@@ -131,13 +131,14 @@ class MainActivity : ComponentActivity() {
     // page starts that app's download/install as soon as the catalog is loaded.
     private var pendingUpdatePackage by mutableStateOf<String?>(null)
     private var pendingUpdateApkPath by mutableStateOf<String?>(null)
+    // Set when "Update all" is pressed on the summary notification: the Manage
+    // Apps page starts the update for every package in this list.
+    private var pendingUpdateAllPackages by mutableStateOf<List<String>?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        pendingTab = intent?.getIntExtra("open_tab", 0) ?: 0
-        pendingUpdatePackage = intent?.getStringExtra("update_package")
-        pendingUpdateApkPath = intent?.getStringExtra("update_apk_path")
+        readIntentExtras(intent)
 
         setContent {
     val isDarkMode by viewModel.isDarkMode.collectAsState()
@@ -253,18 +254,43 @@ class MainActivity : ComponentActivity() {
                     onOpenUpdateHandled = {
                         pendingUpdatePackage = null
                         pendingUpdateApkPath = null
-                    }
+                    },
+                    openUpdateAllPackages = pendingUpdateAllPackages,
+                    onOpenUpdateAllHandled = { pendingUpdateAllPackages = null }
                 )
             }
         }
     }
 }
 }
+    private fun readIntentExtras(intent: Intent?) {
+        pendingTab = intent?.getIntExtra("open_tab", 0) ?: 0
+        pendingUpdatePackage = intent?.getStringExtra("update_package")
+        pendingUpdateApkPath = intent?.getStringExtra("update_apk_path")
+        pendingUpdateAllPackages = intent?.getStringArrayListExtra("update_all_packages")
+            ?.takeIf { it.isNotEmpty() }?.toList()
+        // Opened from an update notification: drop that app's notification now.
+        pendingUpdatePackage?.let {
+            try {
+                com.example.util.NotificationHelper.cancelUpdateNotifications(applicationContext, it)
+            } catch (_: Exception) { }
+        }
+        pendingUpdateAllPackages?.forEach {
+            try {
+                com.example.util.NotificationHelper.cancelUpdateNotifications(applicationContext, it)
+            } catch (_: Exception) { }
+        }
+        if (pendingUpdateAllPackages != null) {
+            try {
+                com.example.util.NotificationHelper.cancelUpdateNotifications(applicationContext)
+            } catch (_: Exception) { }
+        }
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        pendingTab = intent.getIntExtra("open_tab", 0)
-        pendingUpdatePackage = intent.getStringExtra("update_package")
-        pendingUpdateApkPath = intent.getStringExtra("update_apk_path")
+        setIntent(intent)
+        readIntentExtras(intent)
     }
 
     override fun onResume() {
@@ -510,7 +536,7 @@ private const val AUTO_REFRESH_INTERVAL_MS = 10 * 60 * 1000L
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
-fun AppStoreApp(viewModel: StoreViewModel, authViewModel: AuthViewModel, selectedTab: Int = 0, onTabSelected: (Int) -> Unit = {}, darkMode: Boolean = true, showSelfUpdateDialog: Boolean = false, onShowSelfUpdateDialogChange: (Boolean) -> Unit = {}, openUpdatePackage: String? = null, openUpdateApkPath: String? = null, onOpenUpdateHandled: () -> Unit = {}) {
+fun AppStoreApp(viewModel: StoreViewModel, authViewModel: AuthViewModel, selectedTab: Int = 0, onTabSelected: (Int) -> Unit = {}, darkMode: Boolean = true, showSelfUpdateDialog: Boolean = false, onShowSelfUpdateDialogChange: (Boolean) -> Unit = {}, openUpdatePackage: String? = null, openUpdateApkPath: String? = null, onOpenUpdateHandled: () -> Unit = {}, openUpdateAllPackages: List<String>? = null, onOpenUpdateAllHandled: () -> Unit = {}) {
     val context = LocalContext.current
     val allApps by viewModel.allApps.collectAsState()
     val favoriteApps by viewModel.favoriteApps.collectAsState()
@@ -632,6 +658,7 @@ fun AppStoreApp(viewModel: StoreViewModel, authViewModel: AuthViewModel, selecte
         val pkg = openUpdatePackage ?: return@LaunchedEffect
         if (allApps.isEmpty()) return@LaunchedEffect
         onOpenUpdateHandled()
+        com.example.util.NotificationHelper.cancelUpdateNotifications(context, pkg)
         if (pkg == context.packageName) {
             if (downloadStates[pkg] !is DownloadState.Progress) viewModel.startSelfUpdate()
             return@LaunchedEffect
@@ -645,6 +672,26 @@ fun AppStoreApp(viewModel: StoreViewModel, authViewModel: AuthViewModel, selecte
         } else if (!openUpdateApkPath.isNullOrBlank()) {
             // Catalog entry gone but the APK is already on disk: install it.
             com.example.util.InstallReceiver.installFromFile(context, java.io.File(openUpdateApkPath), pkg)
+        }
+    }
+
+    // "Update all" on the summary notification: start the update for every
+    // package in the list once the catalog is loaded.
+    LaunchedEffect(openUpdateAllPackages, allApps, installedPackages, downloadStates) {
+        val packages = openUpdateAllPackages ?: return@LaunchedEffect
+        if (packages.isEmpty() || allApps.isEmpty()) return@LaunchedEffect
+        onOpenUpdateAllHandled()
+        com.example.util.NotificationHelper.cancelUpdateNotifications(context)
+        for (pkg in packages) {
+            if (pkg == context.packageName) {
+                if (downloadStates[pkg] !is DownloadState.Progress) viewModel.startSelfUpdate()
+                continue
+            }
+            val app = allApps.firstOrNull { it.packageName == pkg } ?: continue
+            val state = downloadStates[pkg]
+            if (state !is DownloadState.Progress && state !is DownloadState.Completed) {
+                viewModel.startDownload(app)
+            }
         }
     }
 

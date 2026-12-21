@@ -45,6 +45,18 @@ class UpdateCheckWorker(
                 val apiKey = prefs.getString("api_key", DEFAULT_API_KEY) ?: DEFAULT_API_KEY
                 val db = AppDatabase.getDatabase(applicationContext)
                 val repository = AppRepository(applicationContext, db.appDao)
+                // Sync the real catalog from Drive first. Without this the check
+                // only saw the old local list, so a new update was found only
+                // after the app was opened.
+                repository.syncFromDrive(FOLDER_ID, apiKey, deleteStale = false)
+                repository.syncSubfolderFromDrive(FOLDER_ID, apiKey, "Android", "Android")
+                val sharedIds = try {
+                    val arr = org.json.JSONArray(prefs.getString("shared_folder_ids", "[]") ?: "[]")
+                    (0 until arr.length()).map { arr.getString(it) }
+                } catch (_: Exception) { emptyList() }
+                for (folderId in sharedIds) {
+                    repository.syncFromDrive(folderId, apiKey, deleteStale = false)
+                }
                 repository.syncJsonManifestFromDrive(FOLDER_ID, apiKey)
                 repository.syncUpdatesFromDrive(FOLDER_ID, apiKey)
                 repository.allApps.first()
@@ -94,16 +106,19 @@ class UpdateCheckWorker(
         val autoDownload = prefs.getBoolean("auto_download_updates", true)
         val selfPkg = applicationContext.packageName
         var hadFailures = false
-        var newerCount = 0
         var notifiedCount = 0
         android.util.Log.d("UpdateCheck", "items=${apps.size} installed=${installed.size} autoDownload=$autoDownload canNotify=$canNotify")
 
+        // First pass: find every app with a newer version.
+        val updates = mutableListOf<CachedApp>()
         for (item in apps) {
             val app = if (item is CachedApp) item else {
                 val a = item as? com.example.data.local.AppItem ?: continue
                 CachedApp(a.packageName, a.name, a.versionName, a.versionCode, a.driveModifiedTime, a.patchVersion, a.driveFileId, a.downloadUrl, a.fileName, a.updateCheck)
             }
             if (!installed.containsKey(app.packageName)) continue
+            // Self-update has its own path below (with the absurd-version guard).
+            if (app.packageName == selfPkg) continue
             // Update.md disables updates for this app: never notify or download it.
             if (!app.updateCheck) continue
             // The user pressed "Ignore" for this version: stay quiet until a newer one appears.
@@ -113,7 +128,6 @@ class UpdateCheckWorker(
                 if (installedVerName.isEmpty()) continue
                 val installedVerCode = installed[app.packageName] ?: 0
                 val installedPatch = getInstalledPatchVersion(app.packageName)
-
                 if (!isVersionNewer(
                         app.versionName, installedVerName,
                         app.versionCode, installedVerCode,
@@ -121,15 +135,52 @@ class UpdateCheckWorker(
                         app.patchVersion, installedPatch
                     )
                 ) continue
-                newerCount++
+                updates.add(app)
+            } catch (e: Exception) {
+                android.util.Log.d("UpdateCheck", "check failed for ${app.packageName}: ${e.message}")
+                hadFailures = true
+            }
+        }
 
-                // De-duplicate per version instead of per Drive modified time:
-                // entries without a parseable timestamp must still be notified.
+        // One update: per-app notification ("App Name update available").
+        // Two or more updates: one summary notification ("N app updates available").
+        // N is the real number of apps that have an update now.
+        if (canNotify) {
+            val allAvailable = updates.map { app ->
+                NotificationHelper.UpdateInfo(
+                    app.name, app.versionName, app.packageName, app.versionCode, app.fileName
+                )
+            }
+            var hasNew = false
+            for (app in updates) {
                 val versionKey = "${app.versionCode}:${app.versionName}"
                 val notifyKey = "notified_ver_${app.packageName}"
-                val readyKey = "ready_notified_ver_${app.packageName}"
+                if (prefs.getString(notifyKey, null) != versionKey) {
+                    prefs.edit().putString(notifyKey, versionKey).apply()
+                    hasNew = true
+                }
+            }
+            val lastSummaryCount = prefs.getInt("summary_update_count", 0)
+            val shouldPost = when {
+                allAvailable.isEmpty() -> false
+                allAvailable.size >= 2 -> hasNew || lastSummaryCount != allAvailable.size
+                else -> hasNew || lastSummaryCount > 0
+            }
+            if (shouldPost) {
+                NotificationHelper.showUpdateNotifications(applicationContext, allAvailable)
+                prefs.edit().putInt(
+                    "summary_update_count",
+                    if (allAvailable.size >= 2) allAvailable.size else 0
+                ).apply()
+                notifiedCount = allAvailable.size
+            }
+        }
 
-                if (autoDownload) {
+        if (autoDownload) {
+            for (app in updates) {
+                val versionKey = "${app.versionCode}:${app.versionName}"
+                val readyKey = "ready_notified_ver_${app.packageName}"
+                try {
                     val apk = AutoDownloadHelper.findCachedApk(
                         applicationContext, app.packageName, app.versionCode, app.fileName
                     ) ?: AutoDownloadHelper.downloadApk(
@@ -138,41 +189,26 @@ class UpdateCheckWorker(
                     )
                     if (apk != null) {
                         if (canNotify && prefs.getString(readyKey, null) != versionKey) {
+                            // Replace the update notification with "Update downloaded".
+                            NotificationHelper.cancelUpdateNotifications(applicationContext, app.packageName)
                             NotificationHelper.showReadyToInstallNotification(
                                 applicationContext, app.name, app.versionName,
                                 app.packageName, apk.absolutePath, app.versionCode
                             )
                             prefs.edit().putString(readyKey, versionKey).apply()
                         }
-                        continue
+                    } else {
+                        // Download failed: keep the notification and let the retry
+                        // chain (scheduleRetryIfNeeded) try the APK again.
+                        hadFailures = true
                     }
-                    // Download failed: notify about the update and let the retry
-                    // chain (scheduleRetryIfNeeded) try the APK again.
+                } catch (e: Exception) {
+                    android.util.Log.d("UpdateCheck", "download failed for ${app.packageName}: ${e.message}")
                     hadFailures = true
-                    if (canNotify && prefs.getString(notifyKey, null) != versionKey) {
-                        NotificationHelper.showUpdateNotification(
-                            applicationContext, app.name, app.versionName, app.packageName,
-                            app.versionCode, app.fileName
-                        )
-                        prefs.edit().putString(notifyKey, versionKey).apply()
-                    }
-                    continue
                 }
-
-                if (canNotify && prefs.getString(notifyKey, null) != versionKey) {
-                    NotificationHelper.showUpdateNotification(
-                        applicationContext, app.name, app.versionName, app.packageName,
-                        app.versionCode, app.fileName
-                    )
-                    prefs.edit().putString(notifyKey, versionKey).apply()
-                    notifiedCount++
-                }
-            } catch (e: Exception) {
-                android.util.Log.d("UpdateCheck", "check failed for ${app.packageName}: ${e.message}")
-                hadFailures = true
             }
         }
-        android.util.Log.d("UpdateCheck", "newer=$newerCount notified=$notifiedCount")
+        android.util.Log.d("UpdateCheck", "newer=${updates.size} notified=$notifiedCount")
 
         if (canNotify) {
             val driverVerName = prefs.getString("self_update_version_name", null)
@@ -288,8 +324,8 @@ class UpdateCheckWorker(
     companion object {
         private const val PREFS = "drive_store_prefs"
         private const val FOLDER_ID = "1PBrhSIvDk0QrgNS6XeTeA1RDLFPeTqKV"
-        private const val DEFAULT_API_KEY = "AIzaSyA4ymjFIbuGVhFsKjxVV46RT-qWqNHNiY4"
-        private const val SYNC_TIMEOUT_MS = 30_000L
+        private const val DEFAULT_API_KEY = "AIzaSyAX7T6Vd75LnhQg15IydOLEYqjfGUT8TO8"
+        private const val SYNC_TIMEOUT_MS = 120_000L
         private const val MAX_RETRY_ATTEMPTS = 6
         private const val RETRY_INTERVAL_MINUTES = 15
     }
