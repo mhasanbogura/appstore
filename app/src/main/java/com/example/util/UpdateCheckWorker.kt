@@ -181,22 +181,60 @@ class UpdateCheckWorker(
 
         if (autoDownload) {
             val readyDownloads = mutableListOf<NotificationHelper.ReadyInfo>()
+            var lastSignature = prefs.getString("ready_notification_sig", null)
+
+            // Collect APKs that were already downloaded in earlier runs first, so
+            // a new download increments the existing notification count instead
+            // of restarting it from 1.
+            val pendingDownloads = mutableListOf<CachedApp>()
             for (app in uniqueUpdates) {
                 val versionKey = "${app.versionCode}:${app.versionName}"
                 val readyKey = "ready_notified_ver_${app.packageName}"
                 val storedReady = prefs.getString(readyKey, null)
                 // The user already tapped Install for this version.
                 if (storedReady == "handled:$versionKey") continue
+                val cached = AutoDownloadHelper.findCachedApk(
+                    applicationContext, app.packageName, app.versionCode, app.fileName
+                )
+                if (cached != null) {
+                    if (canNotify) {
+                        if (storedReady != versionKey) {
+                            prefs.edit().putString(readyKey, versionKey).apply()
+                        }
+                        readyDownloads.add(
+                            NotificationHelper.ReadyInfo(
+                                app.name, app.versionName, app.packageName,
+                                app.versionCode, cached.absolutePath
+                            )
+                        )
+                    }
+                } else {
+                    pendingDownloads.add(app)
+                }
+            }
+
+            if (canNotify) {
+                val initialSignature = readySignature(readyDownloads)
+                if (readyDownloads.isNotEmpty() && initialSignature != lastSignature) {
+                    NotificationHelper.showReadyToInstallNotifications(applicationContext, readyDownloads)
+                    prefs.edit().putString("ready_notification_sig", initialSignature).apply()
+                    lastSignature = initialSignature
+                }
+            }
+
+            // Download missing APKs one by one and refresh the notification right
+            // after each one completes, so the count grows 1, 2, 3, ...
+            for (app in pendingDownloads) {
                 try {
-                    val apk = AutoDownloadHelper.findCachedApk(
-                        applicationContext, app.packageName, app.versionCode, app.fileName
-                    ) ?: AutoDownloadHelper.downloadApk(
+                    val apk = AutoDownloadHelper.downloadApk(
                         applicationContext, app.driveFileId, app.downloadUrl,
                         app.packageName, app.versionCode, app.fileName
                     )
                     if (apk != null) {
                         if (canNotify) {
-                            if (storedReady != versionKey) {
+                            val versionKey = "${app.versionCode}:${app.versionName}"
+                            val readyKey = "ready_notified_ver_${app.packageName}"
+                            if (prefs.getString(readyKey, null) != versionKey) {
                                 prefs.edit().putString(readyKey, versionKey).apply()
                             }
                             readyDownloads.add(
@@ -205,6 +243,12 @@ class UpdateCheckWorker(
                                     app.versionCode, apk.absolutePath
                                 )
                             )
+                            val signature = readySignature(readyDownloads)
+                            if (signature != lastSignature) {
+                                NotificationHelper.showReadyToInstallNotifications(applicationContext, readyDownloads)
+                                prefs.edit().putString("ready_notification_sig", signature).apply()
+                                lastSignature = signature
+                            }
                         }
                     } else {
                         // Download failed: keep the notification and let the retry
@@ -216,20 +260,10 @@ class UpdateCheckWorker(
                     hadFailures = true
                 }
             }
-            if (canNotify) {
-                val signature = readyDownloads
-                    .sortedBy { it.packageName }
-                    .joinToString("|") { "${it.packageName}:${it.versionCode}:${it.apkPath}" }
-                val lastSignature = prefs.getString("ready_notification_sig", null)
-                if (readyDownloads.isEmpty()) {
-                    if (!lastSignature.isNullOrEmpty()) {
-                        NotificationHelper.cancelAllReadyNotifications(applicationContext)
-                        prefs.edit().putString("ready_notification_sig", "").apply()
-                    }
-                } else if (signature != lastSignature) {
-                    NotificationHelper.showReadyToInstallNotifications(applicationContext, readyDownloads)
-                    prefs.edit().putString("ready_notification_sig", signature).apply()
-                }
+
+            if (canNotify && readyDownloads.isEmpty() && !lastSignature.isNullOrEmpty()) {
+                NotificationHelper.cancelAllReadyNotifications(applicationContext)
+                prefs.edit().putString("ready_notification_sig", "").apply()
             }
         }
         android.util.Log.d("UpdateCheck", "newer=${uniqueUpdates.size} notified=$notifiedCount")
@@ -289,6 +323,10 @@ class UpdateCheckWorker(
             retry
         )
     }
+
+    private fun readySignature(downloads: List<NotificationHelper.ReadyInfo>): String =
+        downloads.sortedBy { it.packageName }
+            .joinToString("|") { "${it.packageName}:${it.versionCode}:${it.apkPath}" }
 
     private fun readCachedApps(prefs: android.content.SharedPreferences): List<CachedApp> {
         val appsJson = prefs.getString("cached_apps_list", "") ?: ""

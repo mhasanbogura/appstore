@@ -84,6 +84,40 @@ object NotificationHelper {
         } catch (_: Exception) { }
     }
 
+    private fun cancelAvailableNotification(context: Context, packageName: String) {
+        try {
+            val manager = NotificationManagerCompat.from(context)
+            val updateId = updateNotifId(packageName)
+            manager.cancel(updateId)
+            forgetUpdateNotification(context, updateId)
+        } catch (_: Exception) { }
+    }
+
+    /** Cancels every tracked ready notification except [keepId], which is updated in place. */
+    private fun cancelReadyNotificationsExcept(context: Context, keepId: Int) {
+        try {
+            val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val manager = NotificationManagerCompat.from(context)
+            val readyIds = prefs.getStringSet(KEY_READY_IDS, emptySet())?.toSet() ?: emptySet()
+            val removed = mutableSetOf<String>()
+            readyIds.forEach { id ->
+                val intId = id.toIntOrNull() ?: return@forEach
+                if (intId != keepId) {
+                    manager.cancel(intId)
+                    removed.add(id)
+                }
+            }
+            if (removed.isNotEmpty()) {
+                val updateIds = prefs.getStringSet(KEY_UPDATE_IDS, emptySet())?.toMutableSet()
+                updateIds?.removeAll(removed)
+                val remainingReady = readyIds.toMutableSet().apply { removeAll(removed) }
+                val editor = prefs.edit().putStringSet(KEY_READY_IDS, remainingReady)
+                if (updateIds != null) editor.putStringSet(KEY_UPDATE_IDS, updateIds)
+                editor.apply()
+            }
+        } catch (_: Exception) { }
+    }
+
     /** Removes every "Update Available" / "Update downloaded" notification. */
     fun cancelUpdateNotifications(context: Context) {
         try {
@@ -445,10 +479,22 @@ object NotificationHelper {
             cancelAllReadyNotifications(context)
             return
         }
-        // Replace old downloaded notifications and the per-app "available"
-        // notifications for the apps that are already downloaded.
-        cancelAllReadyNotifications(context)
-        downloads.forEach { u -> cancelUpdateNotifications(context, u.packageName) }
+        // Replace stale ready notifications and the per-app "available"
+        // notifications for downloaded apps. The current summary/single ready
+        // notification is updated in place so the count changes without
+        // flashing or re-alerting on every download.
+        val keepId = if (downloads.size == 1) readyNotifId(downloads[0].packageName) else SUMMARY_READY_ID
+        cancelReadyNotificationsExcept(context, keepId)
+        downloads.forEach { u ->
+            cancelAvailableNotification(context, u.packageName)
+            val singleReadyId = readyNotifId(u.packageName)
+            if (singleReadyId != keepId) {
+                try {
+                    NotificationManagerCompat.from(context).cancel(singleReadyId)
+                    forgetUpdateNotification(context, singleReadyId)
+                } catch (_: Exception) { }
+            }
+        }
         if (downloads.size == 1) {
             val u = downloads[0]
             showReadyToInstallNotification(
@@ -489,6 +535,7 @@ object NotificationHelper {
             .setContentIntent(contentIntent)
             .addAction(0, "Ignore", ignoreAllAction)
             .addAction(0, "Install all", installAllAction)
+            .setOnlyAlertOnce(true)
             .setAutoCancel(true)
 
         try {
@@ -544,6 +591,7 @@ object NotificationHelper {
             // "Install" on the right, "Ignore" on the left.
             .addAction(0, "Ignore", ignoreAction)
             .addAction(0, "Install", installAction)
+            .setOnlyAlertOnce(true)
             .setAutoCancel(true)
 
         try {
