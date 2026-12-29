@@ -35,10 +35,23 @@
     var qs = Object.keys(params).map(function (k) {
       return encodeURIComponent(k) + '=' + encodeURIComponent(params[k]);
     }).join('&');
-    return fetch(API + '?' + qs).then(function (r) {
-      if (!r.ok) throw new Error('Drive error ' + r.status);
-      return r.json();
-    });
+    function once(n) {
+      return fetch(API + '?' + qs).then(function (r) {
+        if (r.ok) return r.json();
+        // Force load: retry once on temporary Drive errors (429/5xx).
+        if (n > 0 && (r.status === 429 || r.status >= 500)) {
+          return new Promise(function (res) { setTimeout(res, 800); }).then(function () { return once(n - 1); });
+        }
+        throw new Error('Drive error ' + r.status);
+      });
+    }
+    return once(1);
+  }
+
+  // Drive icon files: the alt=media URL is sent as an attachment, so the
+  // browser blocks it as an image. The thumbnail URL returns a real image.
+  function thumbUrl(fileId, size) {
+    return 'https://drive.google.com/thumbnail?id=' + encodeURIComponent(fileId) + '&sz=w' + (size || 256);
   }
 
   function listAll(query) {
@@ -182,8 +195,7 @@
       var iconMap = {}, mdMap = {};
       files.forEach(function (f) {
         if ((f.mimeType || '').indexOf('image/') === 0) {
-          iconMap[f.name.replace(/\.(png|PNG|jpg|jpeg|webp)$/, '').trim()] =
-            API + '/' + f.id + '?alt=media&key=' + API_KEY;
+          iconMap[f.name.replace(/\.(png|PNG|jpg|jpeg|webp)$/, '').trim()] = thumbUrl(f.id, 256);
         } else if (/\.md$/i.test(f.name)) {
           mdMap[f.name.replace(/\.md$/i, '').trim()] = f.id;
         }
@@ -220,7 +232,7 @@
     var icon = o.iconUrl || '';
     if (!icon && o.iconFileName) {
       var fileId = iconMap[siblingKey(o.iconFileName)];
-      if (fileId) icon = API + '/' + fileId + '?alt=media&key=' + API_KEY;
+      if (fileId) icon = thumbUrl(fileId, 256);
     }
     var mdId = o.mdFileName ? (mdMap[siblingKey(o.mdFileName)] || null) : null;
     return {
@@ -354,7 +366,7 @@
     $('emptyState').hidden = list.length !== 0;
     $('appList').innerHTML = list.map(function (a, i) {
       return '<div class="app-card" data-i="' + i + '">' +
-        (a.iconUrl ? '<img class="app-icon" loading="lazy" src="' + esc(a.iconUrl) + '" alt="">' :
+        (a.iconUrl ? '<img class="app-icon" loading="lazy" src="' + esc(a.iconUrl) + '" data-url="' + esc(a.iconUrl) + '" alt="">' :
           '<div class="app-icon" style="display:flex;align-items:center;justify-content:center;font-weight:700;font-size:22px;color:var(--primary)">' + esc(a.name.charAt(0).toUpperCase()) + '</div>') +
         '<div class="app-info"><div class="app-name">' + esc(a.name) + '</div>' +
         (a.platform === 'Windows' ? '' : '<div class="app-pkg">' + esc(a.packageName) + '</div>') +
@@ -680,6 +692,20 @@
     clearTimeout(searchT);
     searchT = setTimeout(function () { state.query = e.target.value; render(); }, 250);
   });
+
+  // Force load: retry app icons with a short backoff when Drive rate-limits them.
+  $('appList').addEventListener('error', function (e) {
+    var img = e.target;
+    if (!img || img.tagName !== 'IMG' || img.className.indexOf('app-icon') === -1) return;
+    var tries = parseInt(img.getAttribute('data-retries') || '0', 10);
+    var wait = [2000, 5000, 10000];
+    if (tries >= wait.length) return;
+    img.setAttribute('data-retries', tries + 1);
+    var base = img.getAttribute('data-url') || img.getAttribute('src');
+    setTimeout(function () {
+      img.src = base + (base.indexOf('?') === -1 ? '?' : '&') + 'retry=' + (tries + 1);
+    }, wait[tries]);
+  }, true);
 
   $('appList').addEventListener('click', function (e) {
     if (e.target.closest('a')) return; // let Download link work
