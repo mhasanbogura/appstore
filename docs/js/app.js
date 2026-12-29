@@ -296,7 +296,7 @@
           if (subId) jobs.push(parseFolder(subId, state.platform));
           jobs.push(otherSubId ? parseFolder(otherSubId, otherPlatform) : Promise.resolve(null));
           jobs.push(webId ? listFolderMaps(webId) : Promise.resolve(null));
-          jobs.push(webId ? fetchManifest(webId) : Promise.resolve([]));
+          jobs.push(webId ? fetchManifestSafe(webId) : Promise.resolve([]));
           return Promise.all(jobs);
         });
       });
