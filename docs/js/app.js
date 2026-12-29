@@ -379,10 +379,32 @@
   }
 
   function fetchMd(mdId) {
-    return fetch(API + '/' + mdId + '?alt=media&key=' + API_KEY).then(function (r) {
-      if (!r.ok) throw new Error('md ' + r.status);
-      return r.text();
-    });
+    var urls = [
+      API + '/' + mdId + '?alt=media&key=' + API_KEY,
+      'https://content.googleapis.com/drive/v3/files/' + mdId + '?alt=media&key=' + API_KEY
+    ];
+    function get(u) {
+      return fetch(u).then(function (r) {
+        if (!r.ok) throw new Error('md ' + r.status);
+        return r.text();
+      });
+    }
+    // Force load: if Drive blocks the download (CORS / 429), read the same
+    // file through a text proxy that allows browser requests.
+    function viaProxy() {
+      return fetch('https://r.jina.ai/' + API + '/' + mdId + '?alt=media&key=' + API_KEY, {
+        headers: { 'X-Return-Format': 'html' }
+      }).then(function (r) {
+        if (!r.ok) throw new Error('md ' + r.status);
+        return r.text();
+      }).then(function (html) {
+        // The proxy returns the raw file inside a <pre> block, so line breaks stay.
+        var doc = new DOMParser().parseFromString(html, 'text/html');
+        var pre = doc.querySelector('pre');
+        return pre ? pre.textContent : html;
+      });
+    }
+    return get(urls[0]).catch(function () { return get(urls[1]); }).catch(viaProxy);
   }
 
   function inlineMd(s) {
@@ -466,6 +488,7 @@
     $('mVer').textContent = 'v' + app.versionName + patchLabel(app) + (app.size ? ' • ' + fmtSize(app.size) : '');
     $('modalClose').style.display = '';
     $('mDesc').innerHTML = 'Loading description...';
+    $('mDesc').scrollTop = 0;
     $('mActions').innerHTML = '';
     $('modal').hidden = false;
     document.body.style.overflow = 'hidden';
@@ -522,6 +545,8 @@
 
   function parseContactMd(text) {
     var entries = [];
+    // A text proxy can join the "* Label: value" lines into one line.
+    text = text.replace(/\s+\*\s+(?=[A-Za-z][A-Za-z ]*:)/g, '\n* ');
     text.split('\n').forEach(function (raw) {
       var line = raw.trim().replace(/^[-*]\s+/, '');
       var i = line.indexOf(':');
@@ -593,6 +618,7 @@
     $('mPkg').style.display = '';
     $('mVer').textContent = s ? 'v' + s.versionName : '';
     $('mDesc').textContent = 'Loading description...';
+    $('mDesc').scrollTop = 0;
     $('modal').hidden = false;
     document.body.style.overflow = 'hidden';
     findFileByPrefix(ROOT_FOLDER, 'App Store_', '.md').then(function (f) {
@@ -615,6 +641,7 @@
     $('mPkg').style.display = '';
     $('mVer').textContent = '';
     $('mDesc').innerHTML = 'Loading...';
+    $('mDesc').scrollTop = 0;
     $('modal').hidden = false;
     document.body.style.overflow = 'hidden';
     findFileByName(ROOT_FOLDER, 'Contact.md').then(function (f) {
